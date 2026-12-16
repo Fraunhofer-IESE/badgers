@@ -90,6 +90,13 @@ One method, one return value. Target-like data lives *inside* `X` (as a column, 
 attribute) rather than being passed separately — this is what lets the same `Pipeline` chain
 tabular, time-series and graph generators.
 
+For tabular generators the contract is **container-agnostic in, `np.ndarray` out**:
+`X` may be a pandas DataFrame, Series, list or numpy array (validated and converted by
+`badgers.core.decorators.tabular_data.preprocess_inputs`), but `Xt` is always returned
+as a numpy array. Column names, index and dtypes are not preserved; mixed-dtype
+DataFrames are upcast by `DataFrame.values`. Handle re-wrapping yourself if you need a
+DataFrame (or column labels) after generation.
+
 ### `Selector`
 
 A selector decides which rows of the input get a deficit. It returns a mapping from column
@@ -110,9 +117,10 @@ signature alone.
 ### `Sampler`
 
 Out-of-distribution value synthesis is owned by `badgers.core.sampling`, not by the generators.
-`OutlierSamplingGenerator` resolves a registry name at `generate()` time via
-`create_out_of_distribution_sampler`. Adding a strategy means adding a sampler, not a
-generator. See [ADR-6](adr/0006-shared-ood-samplers.md).
+`OutlierSamplingGenerator` takes a sampler **instance** as a `generate()` parameter (`None`
+defaults to `ZScoreSampler()`); the `create_out_of_distribution_sampler` factories are
+construction helpers, never called by a generator. Adding a strategy means adding a sampler, not
+a generator. See [ADR-6](adr/0006-shared-ood-samplers.md).
 
 ### `DGP`
 

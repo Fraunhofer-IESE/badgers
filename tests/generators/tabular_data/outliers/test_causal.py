@@ -362,21 +362,19 @@ def test_generate__non_root_perturbation_do_style(rng):
     assert np.all(np.abs(outlier_rows[:, 2] - mean_T) > 0)
 
 
-def test_generate__out_of_distribution_sampler_string(rng):
-    """out_of_distribution_sampler as a string should be resolved via create_out_of_distribution_sampler."""
+def test_generate__out_of_distribution_sampler_string_rejected(rng):
+    """out_of_distribution_sampler must not be a string (instances only)."""
     graph = nx.DiGraph()
     graph.add_edges_from([("X", "Y")])
     X, column_mapping = _generate_linear_data(graph, n_samples=100, rng=rng)
 
     generator = CausalOutlierPropagationGenerator(random_generator=rng, dgp=_world(graph, X, column_mapping))
-    Xt = generator.generate(
-        X,
-        CountSelector([0], count=3, rng=rng),
-        out_of_distribution_sampler="hypersphere",
-    )
-
-    assert Xt.shape == (103, 2)
-    assert np.allclose(Xt[:100], X)
+    with pytest.raises(ValueError, match="OutOfDistributionSampler instance or None"):
+        generator.generate(
+            X,
+            CountSelector([0], count=3, rng=rng),
+            out_of_distribution_sampler="hypersphere",
+        )
 
 
 def test_generate__out_of_distribution_sampler_instance(rng):
@@ -443,7 +441,7 @@ def test_generate__per_cell_pinning_partial_selection(rng):
 
 
 def test_generate__invalid_out_of_distribution_sampler_type_raises(rng):
-    """Should raise ValueError if out_of_distribution_sampler is not an OutOfDistributionSampler or str."""
+    """Should raise ValueError if out_of_distribution_sampler is not an OutOfDistributionSampler or None."""
     graph = nx.DiGraph()
     graph.add_edges_from([("X", "Y")])
     X = rng.normal(size=(10, 2))

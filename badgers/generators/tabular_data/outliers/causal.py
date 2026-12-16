@@ -3,10 +3,7 @@
 import numpy as np
 
 from badgers.core.decorators.tabular_data import preprocess_inputs
-from badgers.core.sampling import (
-    OutOfDistributionSampler,
-    create_out_of_distribution_sampler,
-)
+from badgers.core.sampling import OutOfDistributionSampler, ZScoreSampler
 from badgers.generators.tabular_data.causal._base import CausalGenerator
 from badgers.generators.tabular_data.outliers._selection import (
     select_and_seed,
@@ -57,9 +54,8 @@ class CausalOutlierPropagationGenerator(CausalGenerator):
         selector owns the intervention targets). Its ``columns`` are the
         intervention targets of the generated rows; the selected rows of
         ``X`` are the seeds.
-    out_of_distribution_sampler : OutOfDistributionSampler or str, default="zscore"
+    out_of_distribution_sampler : OutOfDistributionSampler, optional (default: ``ZScoreSampler()``)
         Sampling strategy for the pinned target cells.
-        A string is resolved via :func:`create_out_of_distribution_sampler`.
     """
 
     deficit_name = "outliers"
@@ -101,10 +97,8 @@ class CausalOutlierPropagationGenerator(CausalGenerator):
             the selector owns the intervention targets). Its ``columns``
             own the intervention targets; the selected rows of ``X`` are the
             seeds, so value-driven presets read the original data.
-        out_of_distribution_sampler : OutOfDistributionSampler or str, default="zscore"
+        out_of_distribution_sampler : OutOfDistributionSampler, optional (default: ``ZScoreSampler()``)
             Sampling strategy for the pinned target cells.
-            A string is resolved via
-            :func:`create_out_of_distribution_sampler`.
 
         Returns
         -------
@@ -122,17 +116,13 @@ class CausalOutlierPropagationGenerator(CausalGenerator):
 
         # Resolve out-of-distribution sampler (the pinned target cells)
         if out_of_distribution_sampler is None:
-            ood = create_out_of_distribution_sampler("zscore")
-        elif isinstance(out_of_distribution_sampler, str):
-            ood = create_out_of_distribution_sampler(
-                out_of_distribution_sampler
-            )
+            ood = ZScoreSampler()
         elif isinstance(out_of_distribution_sampler, OutOfDistributionSampler):
             ood = out_of_distribution_sampler
         else:
             raise ValueError(
                 f"out_of_distribution_sampler must be an "
-                f"OutOfDistributionSampler instance or str, "
+                f"OutOfDistributionSampler instance or None, "
                 f"got {type(out_of_distribution_sampler).__name__}"
             )
 

@@ -52,7 +52,7 @@ import, not the contract.
 
 ## Supported Python Versions
 
-- Python 3.11, 3.12, 3.13, 3.14
+- Python 3.11 and later (currently tested: 3.11, 3.12, 3.13, 3.14); newer Python versions are adopted once released
 - Python 3.8, 3.9, and 3.10 are **no longer supported** (EOL or incompatible with NumPy 2.x)
 
 ## Testing
@@ -145,3 +145,8 @@ Results are saved to `.benchmarks/results/`. Baselines live in
 new view object and triggers index lookups. When you need per-column random
 access, work with the underlying `.values` NumPy array instead, or use
 `.to_numpy()`.
+
+## AISyE Process
+
+For process/documentation work (SYS/SWE/QA/PM documents), read .aisye/AGENTS.md
+and follow it. Run the traceability checks with python .aisye/tools/check_trace.py.

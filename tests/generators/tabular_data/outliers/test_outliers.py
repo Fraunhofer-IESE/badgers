@@ -721,7 +721,7 @@ def test_independent_histograms__selector_keys_choose_perturbed_columns():
     assert not np.array_equal(Xt[60:, 0], X[seeds, 0])
 
 
-def test_independent_histograms__default_ood_sampler_is_zscore():
+def test_sampling__default_ood_sampler_is_zscore():
     """out_of_distribution_sampler=None defaults to the zscore sampler."""
     X = default_rng(0).normal(size=(60, 3))
     gen1 = OutlierSamplingGenerator(random_generator=default_rng(1))
@@ -730,7 +730,7 @@ def test_independent_histograms__default_ood_sampler_is_zscore():
     gen2 = OutlierSamplingGenerator(random_generator=default_rng(1))
     sel2 = CountSelector(list(range(3)), count=10, rng=default_rng(2))
     Xt2 = gen2.generate(
-        X.copy(), sel2, out_of_distribution_sampler="zscore")
+        X.copy(), sel2, out_of_distribution_sampler=ZScoreSampler())
     np.testing.assert_array_equal(Xt1, Xt2)
 
 
@@ -841,11 +841,10 @@ def test_sampling__selector_none_raises():
         generator.generate(X.copy(), None)
 
 
-def test_sampling__ood_sampler_str_and_instance():
-    """out_of_distribution_sampler accepts a registry string or an instance."""
+def test_sampling__ood_sampler_instances():
+    """out_of_distribution_sampler accepts sampler instances."""
     X = default_rng(0).normal(size=(40, 3))
-    for sampler in ("zscore", "histogram",
-                    ZScoreSampler(scale=1.0),
+    for sampler in (ZScoreSampler(scale=1.0),
                     JointHistogramSampler(bins=3, threshold_low_density=0.5)):
         generator = OutlierSamplingGenerator(random_generator=default_rng(0))
         selector = CountSelector(list(range(3)), count=8, rng=default_rng(1))
@@ -857,13 +856,14 @@ def test_sampling__ood_sampler_str_and_instance():
 
 
 def test_sampling__ood_sampler_invalid_type_raises():
-    """A non-str / non-sampler out_of_distribution_sampler is rejected."""
+    """A non-instance out_of_distribution_sampler (e.g. a string) is rejected."""
     X = default_rng(0).normal(size=(20, 3))
     generator = OutlierSamplingGenerator(random_generator=default_rng(0))
     selector = CountSelector([0], count=3, rng=default_rng(1))
-    with pytest.raises(ValueError, match="OutOfDistributionSampler instance or str"):
-        generator.generate(
-            X.copy(), selector, out_of_distribution_sampler=42)
+    for bad in (42, "zscore"):
+        with pytest.raises(ValueError, match="OutOfDistributionSampler instance or None"):
+            generator.generate(
+                X.copy(), selector, out_of_distribution_sampler=bad)
 
 
 def test_sampling__create_low_density_resolves():
@@ -880,16 +880,14 @@ def test_sampling__create_tree_resolves():
     assert sampler.leaf_size == 5
 
 
-def test_sampling__low_density_string_end_to_end():
-    """The 'low_density' registry name works end-to-end in generate()."""
+def test_sampling__string_rejected():
+    """A string out_of_distribution_sampler must be rejected (instances only)."""
     X = default_rng(0).normal(size=(60, 3))
     generator = OutlierSamplingGenerator(random_generator=default_rng(0))
     selector = CountSelector(list(range(3)), count=12, rng=default_rng(1))
-    Xt = generator.generate(
-        X.copy(), selector, out_of_distribution_sampler="low_density")
-    assert Xt.shape == (72, 3)
-    labels = generator.get_outliers_labels()
-    assert labels[:60].sum() == 0 and labels[60:].all()
+    with pytest.raises(ValueError, match="OutOfDistributionSampler instance or None"):
+        generator.generate(
+            X.copy(), selector, out_of_distribution_sampler="low_density")
 
 
 # --- low_density / tree targeted sampler behaviour ---
