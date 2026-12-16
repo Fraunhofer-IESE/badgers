@@ -49,7 +49,7 @@ commits to a release schedule.
 | M1 — Problem understood | 2026-12-07 | — | SYS1 agreed; tailoring decided by human | PM, SYS1 |
 | M2 — Requirements and architecture agreed | 2026-12-16 | SYF-TAB, SYF-CAUS, SYF-SEL, SYF-GT (current generator families: tabular, time series, graph, text, image, geolocated) | SYS2, SYS3, SWE1, SWE2, SWE3 agreed | SYS2, SYS3, SWE1, SWE2, SWE3 |
 | M3 — Verification chain complete, release candidate | 2026-12-16 | SYF set of M2 | SWE4–SWE6, SYS4, SYS5, QA agreed; all Must SWRs/FRs pass; tox + flake8 + lint-imports green | SWE4–SWE6, SYS4, SYS5, QA |
-| M4 — Release `v0.1.2` | open | SYF set of M3 + closed open items (benchmark baselines, labels accessor, changelog) | Benchmark compare within thresholds; changelog entry for the strategy-instances change; release note; PyPI publish | PM, QA (release review), SYS5 §2.4 acceptance |
+| M4 — Release `v0.1.2` | open | SYF set of M3 (all open items already closed 2026-12-16) | Release note + changelog review; PyPI publish | PM, QA (release review), SYS5 §2.4 acceptance |
 
 ---
 
@@ -61,7 +61,7 @@ the verification results of the 2026-12-16 documentation chain.
 | Aspect | Assessment | Consequence |
 |---|---|---|
 | Time | The documentation chain (SYS1–SYS5, SWE1–SWE6, QA) was completed within one working session with AI-agent drafting and single-reviewer agreement; verification is automated (suite ~12 s). Future iterations are bounded by generator development, not process overhead. | Feasible; process cost per iteration is low. No adjustment needed. |
-| Technical | All 18 Must SWRs and all Must FRs/NFRs pass (685 passed / 82 skipped; flake8 and lint-imports green). The only unproven technical claims are the performance ones (linear row scaling, baseline compare) — the benchmark framework exists but no baselines are committed yet. | WP-04 closes the evidence gap; risk RSK-01 tracks it. |
+| Technical | All 18 Must SWRs and all Must FRs/NFRs pass (692 passed / 82 skipped; flake8 and lint-imports green). Performance claims are evidenced: benchmark run + `v0.1.1` baseline saved, compare = 0 regressions (2026-12-16). | RSK-01 treated. |
 | People and skills | Python/scikit-learn/pandas expertise available (maintainer); ASPICE-style documentation is new to the project but was handled with the AISyE template + AI-agent drafting. | Template know-how is now in-repo; future iterations reuse it. Risk RSK-03 (single maintainer). |
 
 ---
@@ -124,10 +124,10 @@ agreement, release.
 
 | ID | Risk (event and consequence) | Source | Probability | Severity | Priority | Treatment | Actions / owner | Status |
 |---|---|---|---|---|---|---|---|---|
-| RSK-01 | If benchmark baselines are never committed, then performance regressions (NFR-PERF-01, FR-TAB-06) go undetected and slow generators ship silently. | Technical | Medium | Medium | M×M | Mitigate | Run `python -m benchmarks run` and commit baselines (WP-04) — siebert — next release | Open |
-| RSK-02 | If the string-sampler removal (SWE2-ADR-002) ships without a changelog entry, then users' code breaks silently on upgrade and trust in the pre-1.0 API contract erodes (HAZ-EXP-02). | Technical / economic | Medium | Medium | M×M | Mitigate | Changelog entry in the v0.1.2 release notes (WP-04/WP-05) — siebert | Open |
+| RSK-01 | If benchmark baselines are never committed, then performance regressions (NFR-PERF-01, FR-TAB-06) go undetected and slow generators ship silently. | Technical | Medium | Medium | M×M | Mitigate | Run `python -m benchmarks run` and commit baselines (WP-04) — siebert — next release | Treated — run executed, `v0.1.1` baseline saved (local-only per ADR-005), compare gate established 2026-12-16 |
+| RSK-02 | If the string-sampler removal (SWE2-ADR-002) ships without a changelog entry, then users' code breaks silently on upgrade and trust in the pre-1.0 API contract erodes (HAZ-EXP-02). | Technical / economic | Medium | Medium | M×M | Mitigate | Changelog entry in the v0.1.2 release notes (WP-04/WP-05) — siebert | Treated — entry added to `docs/changelog.md` (Unreleased) 2026-12-16 |
 | RSK-03 | If only one maintainer knows the codebase and process, then absence blocks releases and reviews. | Economic / schedule | Low | High | L×H | Accept (early-stage library) | Document as much as possible (this process chain); onboard contributors via AGENTS.md | Open, accepted |
-| RSK-04 | If the uniform labels accessor (FR-GT-03) is deferred long, then consuming code stays coupled to per-family getter names, weakening the SYF-GT feature promise. | Technical | Low | Low | L×L | Mitigate | Implement as additive API when touched next (SWE2 §12) — siebert | Open |
+| RSK-04 | If the uniform labels accessor (FR-GT-03) is deferred long, then consuming code stays coupled to per-family getter names, weakening the SYF-GT feature promise. | Technical | Low | Low | L×L | Mitigate | Implement as additive API when touched next (SWE2 §12) — siebert | Closed — implemented with `get_deficit_labels()` + tests 2026-12-16 |
 | RSK-05 | If the process documents drift from the code (API changes without doc updates), then the agreed chain becomes misleading and audits fail. | Technical | Medium | Medium | M×M | Mitigate | Update SYS2/SWE1/SWE2 with every API change; keep checker tools green in CI-like usage — siebert | Open, monitored |
 | RSK-06 | If optional backend extras (pymc/dowhy) break silently, then causal generators degrade without notice in CI. | Technical | Low | Medium | L×M | Mitigate | Backend tests run conditionally when extras are installed; keep lazy-import hygiene tests (TC-SW-SWV-08) | Open, monitored |
 
@@ -139,5 +139,5 @@ agreement, release.
 |---|---|---|---|---|
 | 2026-12-07 | M1 (WP-01): tailoring + SYS1 start | Tailoring decided (no options); SYS1 drafted | — | — |
 | 2026-12-16 | M2 + M3 (WP-02, WP-03): full chain SYS1–QA | SYS1–SYS5, SWE1–SWE6, QA drafted and agreed; checkers 0 errors; suite 685 passed / 82 skipped | SWE2-ADR-002 revised per human decision (instances only) — no schedule impact | Strategy parameters are instances only (breaking change recorded in RSK-02); Python support policy: CPython 3.11+ |
-| next | WP-04: close open items | — | — | Benchmark run + baselines, labels accessor, changelog entry |
-| then | M4 / WP-05: release v0.1.2 | — | — | Release note + changelog review closes TC-SYS-SYSV-13 |
+| 2026-12-16 (cont.) | WP-04 complete: open items closed | Benchmark run + `v0.1.1` baseline saved (local-only per ADR-005, 0 regressions); `get_deficit_labels()` uniform accessor implemented + 7 tests (suite 692 passed / 82 skipped); breaking-change changelog entry added | None — additive API only | Risks RSK-01/02 Treated, RSK-04 Closed; SYS4/SYS5/SWE6/QA records updated |
+| next | M4 / WP-05: release v0.1.2 | — | — | Release note + changelog review; PyPI publish |

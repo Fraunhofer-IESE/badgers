@@ -144,7 +144,7 @@ content (input, expected results, covered requirements).
 | GS-01 | Happy path | A data scientist generates a full deficit experiment: loads a reference dataset, applies one generator from each of the five tabular families with seeded RNG, reads the deficit labels, trains a model on the augmented data | TC-SYS-SYSV-01, TC-SYS-SYSV-09 (family smoke + labels), SWE5 §3 component TCs | FR-TAB-01, FR-GT-01, NFR-REPRO-01 | Executed by every CI run — Passed |
 | GS-02 | Edge case | Selector-driven experiment: ExactCount/Class/TopQuantile selections on datasets with edge characteristics (constant columns, single class, extreme quantiles, empty selection result) | TC-SYS-SYSV-08, TC-SYS-SYSV-04 | FR-SEL-01…04, FR-TAB-04 | Executed by every CI run — Passed |
 | GS-03 | Error case | Misuse handling: wrong modality input, invalid parameter values, selector output violating the contract, labels requested before `generate()` — each rejected with a clear error, no partial output | TC-SYS-SYSV-04, TC-SYS-SYSV-09 | FR-TAB-04, FR-SEL-02, FR-GT-05, NFR-REL-01 | Executed by every CI run — Passed |
-| GS-04 | Load / stress | Benchmark loop: repeated generation over row-scaled datasets, timings recorded, compared against stored baselines for regression and for linear row scaling | TC-SYS-SYSV-06, TC-SYS-SYSV-10 (`python -m benchmarks run` / `compare`) | FR-TAB-06, NFR-PERF-01, NFR-PERF-02, MOE-PERF-01 | **Not yet executed** — benchmark run pending (open item, SWE6 §5) |
+| GS-04 | Load / stress | Benchmark loop: repeated generation over row-scaled datasets, timings recorded, compared against stored baselines for regression and for linear row scaling | TC-SYS-SYSV-06, TC-SYS-SYSV-10 (`python -m benchmarks run` / `compare`) | FR-TAB-06, NFR-PERF-01, NFR-PERF-02, MOE-PERF-01 | Executed and passed (2026-12-16): run + compare, 0 regressions vs the saved `v0.1.1` baseline (local-only per ADR-005) |
 | GS-05 | Degraded operation | Not applicable as a separate scenario: the library has no degraded mode; degradation behavior equals the error behavior of GS-03 (fail-fast with clear errors, no silent partial results) | covered by TC-SYS-SYSV-04 | NFR-REL-01 | Tailored — covered by GS-03 |
 
 Scenario → operational-scenario mapping (SYS1 §5.2): GS-01/GS-02 map to the exploratory
@@ -168,9 +168,9 @@ Consolidated status per level (details in the level documents):
 |---|---|---|---|
 | Unit (SWE4 §3) | 33 (9 TPs) | 29 SWUs | Passed (80 TCs n/a: stub, backend pair conditional on extras) |
 | Component + integration (SWE5) | 6 COMP + 5 INT | 8 SWCs + 6 ISI contracts | Passed |
-| Software (SWE6 §3–§4) | 32 SWV | 32 SWRs | 30 Passed; SWR-TAB-06, SWR-NFR-PERF-01 open (benchmark evidence); SWR-GT-03 open (accessor not implemented) — all Should-level |
-| System integration (SYS4 §3) | 7 ITCs | 6 IAS scenarios (+ UC05-01 via SWE6) | 6 Passed; the UC06 ITC partially passed (benchmark run pending) |
-| System (SYS5 §2) | 14 SYSV | 18 FRs + 9 NFRs | 11 Passed; TC-SYS-SYSV-06/10 open (benchmarks), TC-SYS-SYSV-09 partially open (FR-GT-03), TC-SYS-SYSV-13 open (changelog entry pending) |
+| Software (SWE6 §3–§4) | 32 SWV | 32 SWRs | 32 Passed (the previously open SWR-TAB-06, SWR-NFR-PERF-01, SWR-GT-03 were closed on 2026-12-16; all Should-level) |
+| System integration (SYS4 §3) | 7 ITCs | 6 IAS scenarios (+ UC05-01 via SWE6) | 7 ITCs passed (the UC06 benchmark evidence was produced 2026-12-16, run + compare, 0 regressions vs `v0.1.1`) |
+| System (SYS5 §2) | 14 SYSV | 18 FRs + 9 NFRs | 14 Passed (the previously open TC-SYS-SYSV-06/09/10/13 were closed on 2026-12-16: benchmark run + `v0.1.1` baseline, uniform accessor implemented and tested, changelog entry added) |
 
 System-level coverage table (SYS5 measures, consolidated):
 
@@ -184,17 +184,18 @@ System-level coverage table (SYS5 measures, consolidated):
 | TC-SYS-SYSV-06 | TP-SYS-SYSV | FR-TAB-06, NFR-PERF-02 | System verification | **Open** (benchmark run) |
 | TC-SYS-SYSV-07 | TP-SYS-SYSV | FR-CAUS-01…03 | System verification | Passed |
 | TC-SYS-SYSV-08 | TP-SYS-SYSV | FR-SEL-01…04 | System verification | Passed |
-| TC-SYS-SYSV-09 | TP-SYS-SYSV | FR-GT-01…05 | System verification | Partially passed (FR-GT-03 open) |
+| TC-SYS-SYSV-09 | TP-SYS-SYSV | FR-GT-01…05 | System verification | Passed (FR-GT-03 closed 2026-12-16) |
 | TC-SYS-SYSV-10 | TP-SYS-SYSV | NFR-PERF-01 | System verification | **Open** (benchmark compare) |
 | TC-SYS-SYSV-11 | TP-SYS-SYSV | NFR-SEC-01, NFR-SEC-02 | System verification | Passed |
 | TC-SYS-SYSV-12 | TP-SYS-SYSV | NFR-MOD-01, NFR-MOD-02 | System verification | Passed |
-| TC-SYS-SYSV-13 | TP-SYS-SYSV | NFR-IOP-01 | System verification | **Open** (changelog entry at next release) |
+| TC-SYS-SYSV-13 | TP-SYS-SYSV | NFR-IOP-01 | System verification | Passed (breaking change changelogged) |
 | TC-SYS-SYSV-14 | TP-SYS-SYSV | NFR-PORT-01 | System verification | Passed |
 
 ### 4.2 Traceability Matrix
 
-End-to-end chain per MOE (SYS1 §6). Open items are marked; they are Should-level and
-tracked in SWE6 §5, SYS4 §3 and SYS5 §2.3.
+End-to-end chain per MOE (SYS1 §6). The formerly open MOE-PERF-01 was verified by the
+2026-12-16 benchmark run; MOE-MAINT-01 closes at each release's changelog review
+(next: v0.1.2).
 
 | MOE (SYS1) | FR / NFR (SYS2) | SYE (SYS3) | SWR (SWE1) | SWC (SWE2) | TC | TR |
 |---|---|---|---|---|---|---|
@@ -203,8 +204,8 @@ tracked in SWE6 §5, SYS4 §3 and SYS5 §2.3.
 | MOE-INFO-01 | FR-GT-01, FR-GT-02 | SYE-GEN-TAB | SWR-GT-01, SWR-GT-02 | SWC-GEN-TAB | TC-SW-SWV-14, TC-SW-SWV-15, TC-SYS-SYSV-09 | TR-TC-SW-SWV-14-20261216 |
 | MOE-REPRO-01 | FR-TAB-02, NFR-REPRO-01 | SYE-CORE-BASE | SWR-TAB-02 | SWC-CORE-BASE | TC-SW-SWV-02, TC-SYS-SYSV-02 | TR-TC-SW-SWV-02-20261216 |
 | MOE-QUAL-01 | FR-TAB-03, NFR-ACC-01 | SYE-GEN-TAB | SWR-TAB-03 | SWC-GEN-TAB | TC-SW-SWV-03, TC-SYS-SYSV-03 | TR-TC-SW-SWV-03-20261216 |
-| MOE-PERF-01 | FR-TAB-06, NFR-PERF-01, NFR-PERF-02 | SYE-BENCH | SWR-TAB-06, SWR-NFR-PERF-01 | SWC-BENCH | TC-SW-SWV-06, TC-SW-SWV-25, TC-SYS-SYSV-06, TC-SYS-SYSV-10, GS-04 | — **open: benchmark run pending** |
-| MOE-MAINT-01 | NFR-IOP-01 | SYE-CORE-BASE | SWR-NFR-IOP-01 | SWC-CORE-BASE | TC-SW-SWV-31, TC-SYS-SYSV-13 | TR-TC-SW-SWV-31-20261216 (changelog entry pending for the strategy-instances change) |
+| MOE-PERF-01 | FR-TAB-06, NFR-PERF-01, NFR-PERF-02 | SYE-BENCH | SWR-TAB-06, SWR-NFR-PERF-01 | SWC-BENCH | TC-SW-SWV-06, TC-SW-SWV-25, TC-SYS-SYSV-06, TC-SYS-SYSV-10, GS-04 | TR-TC-SYS-SYSV-06-20261216, TR-TC-SYS-SYSV-10-20261216 |
+| MOE-MAINT-01 | NFR-IOP-01 | SYE-CORE-BASE | SWR-NFR-IOP-01 | SWC-CORE-BASE | TC-SW-SWV-31, TC-SYS-SYSV-13 | TR-TC-SW-SWV-31-20261216 (breaking change changelogged in `docs/changelog.md`, Unreleased) |
 | MOE-MAINT-02 | NFR-MOD-01, NFR-MOD-02 | SYE-CORE-BASE | SWR-NFR-MOD-01, SWR-NFR-MOD-02 | SWC-CORE-BASE | TC-SW-SWV-29, TC-SW-SWV-30, TC-SYS-SYSV-12 | TR-TC-SW-SWV-29-20261216 |
 | MOE-SEC-01 | NFR-SEC-01, NFR-SEC-02 | SYE-CORE-BASE | SWR-NFR-SEC-01, SWR-NFR-SEC-02 | SWC-CORE-BASE | TC-SW-SWV-27, TC-SW-SWV-28, TC-SYS-SYSV-11 | TR-TC-SW-SWV-27-20261216 |
 
@@ -244,7 +245,7 @@ python -m benchmarks compare
 
 CI executes the full pytest suite, flake8 and lint-imports on every push/PR to `main`
 (GitHub Actions matrix: Ubuntu/macOS/Windows × CPython 3.11–3.14). Benchmark runs are
-executed manually per release candidate (see open items, §4.1).
+executed manually per release candidate (latest: 2026-12-16, `v0.1.1` baseline saved).
 
 ---
 
@@ -262,10 +263,10 @@ executed manually per release candidate (see open items, §4.1).
 ### 6.2 Defect Log
 
 No defects have been recorded to date (version 0.1.1 working tree, 2026-12-16): the full
-suite passes (685 passed / 82 skipped) and no failing behavior has been observed in the
-verification chain. The open items (benchmark evidence, uniform labels accessor, changelog
-entry) are **not defects** — they are planned work tracked in SWE6 §5, SYS4 §3 and
-SYS5 §2.3.
+suite passes (692 passed / 82 skipped) and no failing behavior has been observed in the
+verification chain. The former open items (benchmark evidence, uniform labels accessor,
+changelog entry) were all closed on 2026-12-16 (SWE6 §5, SYS4 §3, SYS5 §2.3) — they were
+planned work, not defects.
 
 | DEF | Observed vs. expected | Detected by | Affected requirement | Affected element | Severity | Status |
 |---|---|---|---|---|---|---|

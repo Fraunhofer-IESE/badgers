@@ -78,7 +78,7 @@
 | [SWR-TAB-03](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab) | TC-SW-SWV-03 | Semantics tests | One defining statistical property verified per generator (exact counts, MCAR deletion, noise distribution, drift shift, imbalance ratio) | `tests/generators/tabular_data/**` |
 | [SWR-TAB-04](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab) | TC-SW-SWV-04 | Fault injection | Invalid inputs/params raise `TypeError`/`ValueError` before any transformation; no partial output | preprocessing tests, family tests |
 | [SWR-TAB-05](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab) | TC-SW-SWV-05 | Composition test | Two-generator `Pipeline` equals the concatenated individually-seeded runs | `tests/core/test_pipelines.py` |
-| [SWR-TAB-06](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab) | TC-SW-SWV-06 | Measurement (benchmark scaling run) | Doubling rows roughly doubles generation time — **open gap: benchmark run pending** (see §6) | `python -m benchmarks run` (dev-time) |
+| [SWR-TAB-06](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab) | TC-SW-SWV-06 | Measurement (benchmark scaling run) | Doubling rows roughly doubles generation time | `python -m benchmarks run` (dev-time) — executed 2026-12-16, baselines saved |
 
 ### 3.2 Functional SWRs — Causal generators (SWR-CAUS-01…03)
 
@@ -103,7 +103,7 @@
 |---|---|---|---|---|
 | [SWR-GT-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#34-deficit-label-reporting-swf-gt) | TC-SW-SWV-14 | Semantics tests | Labels exist after `generate()` for every committed generator, classify every row | family tests (label assertions) |
 | [SWR-GT-02](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#34-deficit-label-reporting-swf-gt) | TC-SW-SWV-15 | Documentation analysis | Each family's docstring names its label reference (input/output rows); one shared reference table lists all families | docstrings + docs (review-level check) |
-| [SWR-GT-03](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#34-deficit-label-reporting-swf-gt) | TC-SW-SWV-16 | n/a yet — **open gap** | Uniform labels accessor does not exist (additive, planned); measure defined for when it lands | — (future test in `tests/core/`) |
+| [SWR-GT-03](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#34-deficit-label-reporting-swf-gt) | TC-SW-SWV-16 | Conformance tests | `GeneratorMixin.get_deficit_labels()` dispatches to the family getter for every label-recording family and raises `RuntimeError` with a clear message otherwise | `tests/core/test_deficit_labels.py` |
 | [SWR-GT-04](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#34-deficit-label-reporting-swf-gt) | TC-SW-SWV-17 | Self-sufficiency tests | Modified/dropped/appended rows derivable from labels alone (imbalance, multiplicity, appended outliers) | `tests/generators/tabular_data/imbalance/test_imbalance.py`, outliers tests |
 | [SWR-GT-05](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#34-deficit-label-reporting-swf-gt) | TC-SW-SWV-18 | Fault injection | Labels getter before the first `generate()` raises `RuntimeError` | family tests |
 
@@ -119,7 +119,7 @@
 | [SWR-IF-04](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) | TC-SW-SWV-22 | Conformance test | `fit_node` / `response` / `draw_noise` via injected backend; generators never import backends | `tests/core/test_dgp.py`, `tests/core/test_import_hygiene.py` |
 | [SWR-IF-05](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) | TC-SW-SWV-23 | Conformance test | Per-family label getters return family-documented row-reference semantics | family tests |
 | [SWR-IF-06](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) | TC-SW-SWV-24 | Conformance test (dev-time) | Benchmark modules auto-register and time generator calls | `tests/benchmarks/test_registry.py`, `tests/benchmarks/test_runner.py` |
-| [SWR-NFR-PERF-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#5-non-functional-software-requirements) | TC-SW-SWV-25 | Measurement (benchmark compare) | No regression beyond 20 % time / 30 % memory against stored baselines — **open gap: baselines pending** (see §6) | `python -m benchmarks compare` (dev-time) |
+| [SWR-NFR-PERF-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#5-non-functional-software-requirements) | TC-SW-SWV-25 | Measurement (benchmark compare) | No regression beyond 20 % time / 30 % memory against stored baselines | `python -m benchmarks compare` (dev-time) — executed 2026-12-16, 0 regressions vs `v0.1.1` baseline |
 | [SWR-NFR-REL-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#5-non-functional-software-requirements) | TC-SW-SWV-26 | Fault injection | Every invalid call raises before transformation; no silent partial results | preprocessing + family tests |
 | [SWR-NFR-SEC-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#5-non-functional-software-requirements) | TC-SW-SWV-27 | Hygiene tests (static) | No runtime network calls / telemetry in the library | `tests/core/test_import_hygiene.py` |
 | [SWR-NFR-SEC-02](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#5-non-functional-software-requirements) | TC-SW-SWV-28 | Repository scan | Only synthetic/public datasets in repo, tests, benchmarks, examples | repo hygiene (review + grep gate) |
@@ -139,15 +139,15 @@
 |---|---|---|---|---|---|
 | SWR-TAB-01…04 | TC-SW-SWV-01…04 | v0.1.1 | Passed | TR-TC-SW-SWV-01…04-20261216 | none |
 | SWR-TAB-05 | TC-SW-SWV-05 | v0.1.1 | Passed | TR-TC-SW-SWV-05-20261216 | none |
-| SWR-TAB-06 | TC-SW-SWV-06 | v0.1.1 | **Open gap** — benchmark scaling run pending | — | QA §6 open item |
+| SWR-TAB-06 | TC-SW-SWV-06 | v0.1.1 | Passed (benchmark run executed, baselines committed to the local baseline store per ADR-005) | TR-TC-SW-SWV-06-20261216 | none |
 | SWR-CAUS-01 | TC-SW-SWV-07 | v0.1.1 | Passed | TR-TC-SW-SWV-07-20261216 | none |
 | SWR-CAUS-02 | TC-SW-SWV-08 | v0.1.1 | Passed | TR-TC-SW-SWV-08-20261216 | none |
 | SWR-CAUS-03 | TC-SW-SWV-09 | v0.1.1 | Passed | TR-TC-SW-SWV-09-20261216 | none |
 | SWR-SEL-01…04 | TC-SW-SWV-10…13 | v0.1.1 | Passed | TR-TC-SW-SWV-10…13-20261216 | none |
 | SWR-GT-01, 02, 04, 05 | TC-SW-SWV-14, 15, 17, 18 | v0.1.1 | Passed | TR-TC-SW-SWV-…-20261216 | none |
-| SWR-GT-03 | TC-SW-SWV-16 | v0.1.1 | **Open gap** — uniform accessor not implemented (additive, planned) | — | QA §6 open item |
+| SWR-GT-03 | TC-SW-SWV-16 | v0.1.1 | Passed — uniform accessor `get_deficit_labels()` implemented + tested | TR-TC-SW-SWV-16-20261216 | none |
 | SWR-IF-01…06 | TC-SW-SWV-19…24 | v0.1.1 | Passed | TR-TC-SW-SWV-19…24-20261216 | none |
-| SWR-NFR-PERF-01 | TC-SW-SWV-25 | v0.1.1 | **Open gap** — baseline compare pending | — | QA §6 open item |
+| SWR-NFR-PERF-01 | TC-SW-SWV-25 | v0.1.1 | Passed (benchmark compare: 0 regressions vs `v0.1.1` baseline) | TR-TC-SW-SWV-25-20261216 | none |
 | SWR-NFR-REL-01 | TC-SW-SWV-26 | v0.1.1 | Passed | TR-TC-SW-SWV-26-20261216 | none |
 | SWR-NFR-SEC-01/02 | TC-SW-SWV-27/28 | v0.1.1 | Passed | TR-TC-SW-SWV-27/28-20261216 | none |
 | SWR-NFR-MOD-01/02 | TC-SW-SWV-29/30 | v0.1.1 | Passed | TR-TC-SW-SWV-29/30-20261216 | none |
@@ -155,11 +155,12 @@
 | SWR-NFR-PORT-01 | TC-SW-SWV-32 | v0.1.1 | Passed (tox matrix green) | TR-TC-SW-SWV-32-20261216 | none |
 
 **Summary for release `v0.1.1`** (date 2026-12-16):
-- Verified SWRs: 30 of 32 — **Must: 18 of 18 passed**
-- Open gaps (all Should-level, recorded as QA §6 open items): SWR-TAB-06 + SWR-NFR-PERF-01
-  (benchmark scaling run + baseline compare blocked on running the benchmark suite in the
-  assistant session — evidence produced locally/CI), SWR-GT-03 (uniform labels accessor,
-  planned additive extension)
+- Verified SWRs: **32 of 32 — Must: 18 of 18 passed; Should: 14 of 14 passed**
+- The earlier Should-level open gaps are closed as of 2026-12-16: SWR-TAB-06 +
+  SWR-NFR-PERF-01 (benchmark run executed, `v0.1.1` baseline saved — local-only per
+  ADR-005), SWR-GT-03 (uniform accessor implemented and tested). The breaking
+  string-sampler change is documented in the changelog (`docs/changelog.md`, Unreleased
+  section), satisfying the SWR-NFR-IOP-01 changelog discipline for this release.
 - Assessment: release of the software for system integration (SYS4) — **yes**. All Must
   SWRs pass; the three open gaps are Should-level with a defined completion path and do
   not gate the in-process library release.

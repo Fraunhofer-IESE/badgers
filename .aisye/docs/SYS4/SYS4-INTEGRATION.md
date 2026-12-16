@@ -183,13 +183,11 @@ ITC-IAS-UC06-01-01: Benchmark run and baseline compare (dev-time)
 | ITC-IAS-UC02-01-01 | 2026-12-16 | v0.1.1 | Passed | TR-ITC-IAS-UC02-01-01-20261216 | none |
 | ITC-IAS-UC03-01-01 | 2026-12-16 | v0.1.1 | Passed | TR-ITC-IAS-UC03-01-01-20261216 | none |
 | ITC-IAS-UC04-01-01 | 2026-12-16 | v0.1.1 | Passed | TR-ITC-IAS-UC04-01-01-20261216 | none |
-| ITC-IAS-UC06-01-01 | 2026-12-16 | v0.1.1 | Partially passed (unit level; full run pending — SWE2 §12 open point) | TR-ITC-IAS-UC06-01-01-20261216 | QA §6 open item |
+| ITC-IAS-UC06-01-01 | 2026-12-16 | v0.1.1 | Passed (full run executed 2026-12-16: `python -m benchmarks run --iterations 10` + compare, 0 regressions vs saved `v0.1.1` baseline) | TR-ITC-IAS-UC06-01-01-20261216 | none |
 
-**Summary for release `v0.1.1`** (date 2026-12-16):
+**Summary for release `v0.1.1`** (date 2026-12-16, updated after benchmark closure):
 - Completed integration levels: 3 of 3 applicable (level 4 not applicable — OPT-EXT)
-- Open findings: ITC-IAS-UC06-01-01 full benchmark run pending (dev-time evidence, run
-  locally/CI; QA §6 open item)
-- Assessment: release for system verification (SYS5) — **yes**. All functional interaction
-  scenarios pass; the one open ITC concerns development-time performance evidence whose
-  unit-level machinery is verified and whose full execution does not gate the in-process
-  library.
+- Open findings: none (the ITC-IAS-UC06-01-01 benchmark evidence gap was closed on
+  2026-12-16; the previously referenced SWE2 §12 open point is resolved)
+- Assessment: release for system verification (SYS5) — **yes**. All interaction
+  scenarios, including the performance evidence (ITC-IAS-UC06-01-01), pass.
