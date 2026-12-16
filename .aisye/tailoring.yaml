@@ -1,0 +1,32 @@
+# Tailoring of this project — see docs/APPROACH.md §8
+#
+# 1. Choose a profile (preset). 2. Confirm or change every option: true = selected.
+# 3. Give a one-line rationale per option (the comment). A human decides; agents propose.
+# Deselected options: keep the section headings and write
+#   "> Not applicable — OPT-… not selected (tailoring.yaml)."
+# Check with: python tools/check_trace.py
+
+# Tailoring decided by human decision (APPROACH §8.4): profile lite, all options false.
+# Rationales per option below; OPEN markers resolved by siebert on 2026-12-07.
+profile: lite          # lite | standard | full — badgers is a single-platform Python library, small team
+decided_by: "siebert"
+decided_on: "2026-12-07"
+
+options:
+  OPT-HW: false          # No own hardware; badgers is a pure Python package
+  OPT-EXT: false         # A library does not exchange data with external systems at runtime; the user owns the I/O
+  OPT-DEPLOY: false      # Distributed via PyPI/pip, one platform class (CPython); no deployment design needed
+  OPT-ZONES: false       # No network zones; no runtime network components (requires OPT-DEPLOY, which is false)
+  OPT-MULTI-SWC: false   # One pip package, one pytest suite; core + generator backends are treated as one component (rationale: agent proposal accepted)
+  OPT-RESOURCES: false   # No hard CPU/memory limits; performance is desirable (benchmarks exist) but not a critical constraint
+  OPT-SUC: false         # Software interactions (import API, generate(X, **params)) are evident from system use cases and README examples
+  OPT-CRITICAL: false    # Test-data generator library; failures do not harm people, data or environment; no regulation applies
+  OPT-MODELS: false      # Generators are versioned algorithms in Git, not separately maintained models; no publication-grade model register required (rationale: agent proposal accepted)
+  OPT-RESEARCH: false    # No literature/market analysis assignment; research stays in issues and docs (confirmed by siebert)
+  OPT-FIELD: false       # Validation happens via tests/benchmarks within the project, not with real users in the field
+  OPT-OPS: false         # Operating the system is not part of the project; PyPI release is a build step
+
+# Change history of the tailoring (APPROACH §7.3)
+changes:
+  - "2026-12-07 — initial proposal drafted by agent:copilot (all options false, OPEN markers on OPT-MULTI-SWC, OPT-MODELS, OPT-RESEARCH)"
+  - "2026-12-07 — tailoring decided by siebert: profile lite, all options false; OPEN markers resolved following agent rationale"
