@@ -4,6 +4,36 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
 
 ## Unreleased
 
+### Changed (breaking)
+
+- **Out-of-distribution samplers are instances only** (SWE2-ADR-002) —
+  generators that accept an `out_of_distribution_sampler` parameter no longer
+  accept sampler *names* (strings). Pass a sampler instance
+  (`badgers.core.sampling`: `ZScoreSampler()`, `HypersphereSampler()`,
+  `UniformOODSampler()`, `IndependentHistogramSampler()`,
+  `JointHistogramSampler()`, `KernelDensitySampler()`, `TreeCellSampler()`)
+  or `None` for the `ZScoreSampler()` default; any other value raises
+  `ValueError`. The registry factories (`create_out_of_distribution_sampler`,
+  `create_within_distribution_sampler`) remain available as construction
+  helpers, but generators never call them.
+
+### Added
+
+- **Uniform deficit-label accessor** — `get_deficit_labels()` on every
+  generator (via `badgers.core.base.GeneratorMixin`): returns the
+  family-consistent labels of the last `generate()` output without
+  depending on the family's getter name (per-row booleans for outliers,
+  noise, drift and imbalance; a per-cell boolean mask for missing values).
+  Raises `RuntimeError` with a clear message before the first
+  `generate()` call or for generator families that do not record labels.
+- **Labels for the remaining tabular families** — the non-causal generators
+  now record labels too, so label access is uniform across the five tabular
+  deficit families: `NoiseGenerator.get_noise_labels()` (per-row, `True` =
+  row received noise), `DriftGenerator.get_drift_labels()` (per-row, `True`
+  = row shifted) and `MissingValueGenerator.get_missing_labels()` (2-D
+  per-cell mask, `True` = cell replaced by NaN). The causal variants keep
+  their existing getters.
+
 ### Fixed
 
 - **MNAR missingness direction** — `_mnar_weights` now normalizes forward

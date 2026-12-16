@@ -22,6 +22,26 @@ class NoiseGenerator(GeneratorMixin):
                                  used to introduce randomness in the noise generation process.
         """
         self.random_generator = random_generator
+        self.noise_labels_: np.ndarray | None = None
+
+    def get_noise_labels(self) -> np.ndarray:
+        """Per-row noise labels of the LAST generated output.
+
+        :return: A boolean array aligned with the rows of the last
+            generated features; ``True`` marks a row that received noise
+            (the deficit), ``False`` an untouched row.
+        :raises RuntimeError: if ``generate()`` has not been called yet.
+        """
+        if self.noise_labels_ is None:
+            raise RuntimeError(
+                "no labels available: call generate() first "
+                "(the labels describe the LAST generated output)"
+            )
+        return self.noise_labels_
+
+    def _set_noise_labels(self, selected: np.ndarray):
+        """Record the row-level label vector of the last generate()."""
+        self.noise_labels_ = np.asarray(selected, dtype=bool)
 
     @abc.abstractmethod
     def generate(self, X, **params):
@@ -84,6 +104,7 @@ class GaussianNoiseClassesGenerator(NoiseGenerator):
                 "class column): classes are columns of X with discrete values."
             )
         selected = get_selected_fields(X, selector, self.random_generator).any(axis=1)
+        self._set_noise_labels(selected)
         if not selected.any():
             return X
         # resolve the class column from the selector's class_column
@@ -217,5 +238,6 @@ class AdditiveNoiseGenerator(NoiseGenerator):
         covered = _resolve_targets(selector, X, None)
         full = np.zeros(X.shape, dtype=bool)
         full[:, list(covered)] = field
+        self._set_noise_labels(full.any(axis=1))
         noise[~full] = 0.0
         return X + noise

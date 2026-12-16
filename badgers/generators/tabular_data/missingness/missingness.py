@@ -55,6 +55,23 @@ class MissingValueGenerator(GeneratorMixin):
         """
         self.random_generator = random_generator
         self.missing_values_indices_ = None
+        self.missing_labels_: np.ndarray | None = None
+
+    def get_missing_labels(self) -> np.ndarray:
+        """Per-cell mask of the missing values written by the LAST
+        ``generate()`` call.
+
+        :return: A boolean array of the same shape as the last generated
+            features; ``True`` marks a cell where a value was replaced by
+            NaN (the deficit), ``False`` an untouched cell.
+        :raises RuntimeError: if ``generate()`` has not been called yet.
+        """
+        if self.missing_labels_ is None:
+            raise RuntimeError(
+                "no labels available: call generate() first "
+                "(the labels describe the LAST generated output)"
+            )
+        return self.missing_labels_
 
     def _write_missing(self, X, masks):
         """Write NaNs from ``{column_position: bool-mask}``; populate
@@ -63,13 +80,16 @@ class MissingValueGenerator(GeneratorMixin):
         Column-major order matches the legacy index list. The caller
         guarantees exactly one mask per column, in column order.
         """
+        labels = np.zeros(X.shape, dtype=bool)
         indices = []
         for col, mask in masks.items():
             X[mask, col] = np.nan
+            labels[mask, col] = True
             indices.extend(
                 zip(np.where(mask)[0].tolist(), [col] * int(mask.sum()))
             )
         self.missing_values_indices_ = indices
+        self.missing_labels_ = labels
         return X
 
     @abc.abstractmethod
