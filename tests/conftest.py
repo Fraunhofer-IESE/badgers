@@ -36,13 +36,13 @@ def make_gcm_scm(graph):
 @pytest.fixture
 def make_gcm_dgp():
     """Factory fixture: ``make_gcm_dgp(graph, mapping=None)`` returns an
-    UNFITTED ``GcmSCMDGP`` wrapping an SCM built by :func:`make_gcm_scm`
+    UNFITTED ``GcmDGP`` wrapping an SCM built by :func:`make_gcm_scm`
     (EmpiricalDistribution roots, linear ANM non-roots). Skips the test
     when the ``dowhy`` extra is not installed."""
     pytest.importorskip("dowhy.gcm")
-    from badgers.core.dgp.backends.gcm_scm import GcmSCMDGP
+    from badgers.core.dgp.backends.gcm import GcmDGP
 
     def _factory(graph, mapping=None):
-        return GcmSCMDGP(make_gcm_scm(graph), mapping)
+        return GcmDGP(make_gcm_scm(graph), mapping)
 
     return _factory

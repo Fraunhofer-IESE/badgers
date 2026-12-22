@@ -12,11 +12,11 @@ from badgers.generators.tabular_data.noise.causal import CausalAdditiveNoiseGene
 
 
 def _world(X, graph, column_mapping):
-    """Fitted ``GcmSCMDGP`` world (linear ANM SCM via the conftest helper)."""
+    """Fitted ``GcmDGP`` world (linear ANM SCM via the conftest helper)."""
     pytest.importorskip("dowhy.gcm")
     from tests.conftest import make_gcm_scm
-    from badgers.core.dgp.backends.gcm_scm import GcmSCMDGP
-    return GcmSCMDGP(make_gcm_scm(graph), column_mapping).fit(X)
+    from badgers.core.dgp.backends.gcm import GcmDGP
+    return GcmDGP(make_gcm_scm(graph), column_mapping).fit(X)
 
 
 def test_generate__shape_and_labels(chain_data):

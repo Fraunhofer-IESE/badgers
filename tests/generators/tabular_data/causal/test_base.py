@@ -4,7 +4,7 @@ import networkx as nx
 import numpy as np
 import pytest
 
-from badgers.core.dgp import DGPMixin
+from badgers.core.dgp.base import DGP
 from badgers.generators.tabular_data.causal._base import CausalGenerator
 
 
@@ -73,8 +73,8 @@ def test_deficit_labels__start_as_none(chain_data):
     assert gen.deficit_labels_ is None
 
 
-class _FakeDGP(DGPMixin):
-    """Minimal deterministic DGP backend: linear mechanisms."""
+class _FakeDGP(DGP):
+    """Minimal deterministic whole-graph DGP backend: linear mechanisms."""
 
     def __init__(self, graph, column_mapping, beta, noise_std=0.0):
         self.graph = graph
@@ -90,13 +90,14 @@ class _FakeDGP(DGPMixin):
     def is_fitted(self):
         return self._fit_called
 
-    def response(self, node, parent_values):
+    def _response(self, node, parent_values):
         parents = list(self.graph.predecessors(node))
         coefs = np.array([self._beta[node][p] for p in parents])
         return parent_values @ coefs
 
-    def draw_noise(self, node, rng, n):
-        return rng.normal(0, self._noise_std, size=n)
+    def _structural(self, node, parent_values, rng, n):
+        return self._response(node, parent_values) \
+            + rng.normal(0, self._noise_std, size=n)
 
 
 def test_intervene__linear_chain_recompute(chain_data):
@@ -189,6 +190,3 @@ def test_use_dgp__attaches_fitted_dgp(chain_data):
     rows[:, 0] += 3.0
     out = gen.dgp.intervene(rows, ["X"], rng=np.random.default_rng(0))
     np.testing.assert_allclose(out[:, 1], 2.0 * (X[:, 0] + 3.0))
-
-
-

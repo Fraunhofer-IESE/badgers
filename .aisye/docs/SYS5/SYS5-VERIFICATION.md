@@ -98,6 +98,8 @@ Every FR/NFR from SYS2 is covered by exactly one measure row (TRR-20).
 | FR-TAB-04 | TC-SYS-SYSV-04 | Test — invalid inputs raise `TypeError`/`ValueError` before transformation | CI matrix | Passed |
 | FR-TAB-05 | TC-SYS-SYSV-05 | Test — pipeline/decorator composition equals concatenated seeded runs | CI matrix | Passed |
 | FR-TAB-06 | TC-SYS-SYSV-06 | Measurement — benchmark scaling run (doubling rows ≈ doubling time) | Local benchmark environment | Passed (2026-12-16, baselines saved) |
+| FR-TAB-07 | TC-SYS-SYSV-15 | Test — symmetric label noise: flip rate, uniform destination over other classes, features unchanged | CI matrix | Pending (v0.2 scope) |
+| FR-TAB-08 | TC-SYS-SYSV-16 | Test — class-conditional label noise: per-class rates, unlisted classes untouched | CI matrix | Pending (v0.2 scope) |
 | FR-CAUS-01 | TC-SYS-SYSV-07 | Test — causal generators propagate corruption through the dependency chain | CI matrix (backend tests conditional on extras) | Passed |
 | FR-CAUS-02 | TC-SYS-SYSV-07 | Test — import hygiene: no `pymc`/`pytensor`/`dowhy` in `sys.modules` | CI matrix | Passed |
 | FR-CAUS-03 | TC-SYS-SYSV-07 | Review — causal docstrings state label semantics; tests demonstrate the boundary | CI matrix + review | Passed |
@@ -148,6 +150,8 @@ candidate.
 | TC-SYS-SYSV-12 | NFR-MOD-01, NFR-MOD-02 | `lint-imports` (CI gate) + `tests/core/test_import_hygiene.py` + PR review | Every CI build |
 | TC-SYS-SYSV-13 | NFR-IOP-01 | Changelog review at release time | Per release — executed 2026-12-16 |
 | TC-SYS-SYSV-14 | NFR-PORT-01 | GitHub Actions matrix (Ubuntu/macOS/Windows × CPython 3.11–3.14) | Every CI build |
+| TC-SYS-SYSV-15 | FR-TAB-07 | `tests/generators/tabular_data/noise/test_label_noise.py` (symmetric semantics, selector path, validation) | Every CI build |
+| TC-SYS-SYSV-16 | FR-TAB-08 | `tests/generators/tabular_data/noise/test_label_noise.py` (per-class rates, dtype normalization, validation) | Every CI build |
 
 **Latest full-suite execution:** 685 passed / 82 skipped (skips = optional
 pymc/dowhy backend tests and the benchmark module), flake8 gate (E9/F63/F7/F82) = 0,

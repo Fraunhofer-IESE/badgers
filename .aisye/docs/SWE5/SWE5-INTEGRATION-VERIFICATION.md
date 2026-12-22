@@ -59,7 +59,7 @@ the measures below (SWE3 §3); the preconditions are checked per build.
 | Element | Tool / location | Purpose |
 |---|---|---|
 | Integration environment | pytest in the tox matrix (py3.11–3.14 × 3 OS), every commit | All components run in-process; no containers (SYS3 §9) |
-| Simulated neighbors | Fakes/stubs instead of real backends (`DGPMixin` with a stub DGP; `AlwaysSelector` as trivial selector) | Isolation for contract tests without heavy extras |
+| Simulated neighbors | Fakes/stubs instead of real backends (`DGP` subclass with a stub DGP; `AlwaysSelector` as trivial selector) | Isolation for contract tests without heavy extras |
 | Test data | Seeded synthetic data via `tests/conftest.py` fixtures (rng fixture, small 2D arrays, tiny causal graphs) | Reproducible inputs; no real datasets ([SWR-NFR-SEC-02](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#5-non-functional-software-requirements)) |
 | Measurement and checking tools | import-linter (`lint-imports`), `tests/core/test_import_hygiene.py` | Architecture compliance ([SWE2-ADR-003](../SWE2/ADR/SWE2-ADR-003_architecture_enforcement.md)); the integration-level replacement for a message-schema validator |
 | Benchmark suite | `python -m benchmarks` (dev-time; run locally/CI manually) | Timing evidence for flows ([SWR-NFR-PERF-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#5-non-functional-software-requirements)) |

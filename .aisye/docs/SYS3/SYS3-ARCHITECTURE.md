@@ -136,7 +136,7 @@ are injected into generators rather than named by them ([ADR-007](ADR/ADR-007_im
 | Language | Python (CPython 3.11 and later; currently tested 3.11–3.14) | Project-wide constraint (tox matrix); NumPy 2.x compatibility (PM §1); newer versions adopted once released ([NFR-PORT-01](../SYS2/SYS2-REQUIREMENTS.md#4-non-functional-requirements)) |
 | Numerical core | NumPy 2.x | Vectorized operations; benchmark-verified linear scaling ([ADR-004](ADR/ADR-004_vectorized_numpy.md)) |
 | Data structures | pandas (tabular, time series), networkx-based graph containers, PIL stub for images | Modality-native representations; each generator package owns its representation ([SYE-GEN-TAB](#56-tabular-generators), [SYE-GEN-MOD](#57-other-modality-generators)) |
-| Causal inference backends | DoWhy/gcm (`GcmSCMDGP`), PyMC (`PyMCSCMDGP`) — lazy imports | Two interchangeable backends behind one DGP protocol; heavy deps imported only on use ([SYE-DGP-BE](#55-dgp-backends)) |
+| Causal inference backends | DoWhy/gcm (`GcmDGP`), PyMC (`PymcDGP`) — lazy imports (pgmpy backend dropped 2026-12-22, benchmark evidence) | Two interchangeable backends behind the whole-graph DGP contract (`fit`/`sample`/`intervene`, [ADR-008](ADR/ADR-008_whole_graph_dgp_protocol.md)); heavy deps imported only on use ([SYE-DGP-BE](#55-dgp-backends)) |
 | Package/distribution | pip, PyPI | Standard open-source distribution; development-time only |
 | Docs | MkDocs (Material), PlantUML | Documentation-as-code in repo |
 | CI/CD | GitHub Actions + tox (3.11–3.14 × Ubuntu/macOS/Windows), flake8, import-linter | Enforces portability ([NFR-PORT-01](../SYS2/SYS2-REQUIREMENTS.md#4-non-functional-requirements)), layering ([NFR-MOD-01](../SYS2/SYS2-REQUIREMENTS.md#4-non-functional-requirements)) and syntax hygiene |
@@ -168,13 +168,13 @@ System_Boundary(soi, "Badgers library") {
     Component(base, "base / pipeline / decorators", "Python", "generate(X, **params) contract; Pipeline chaining; input validation and type conversion")
     Component(sel, "selectors", "Python", "WHICH rows/cells get a deficit: value-free and value-driven presets")
     Component(smp, "sampling", "Python", "WHAT values are injected: OOD samplers (zscore, hypersphere, histogram, tree)")
-    Component(dgp, "dgp (protocol, mixin, edits, views)", "Python", "HOW a causal model propagates a deficit: fit_node / response / draw_noise")
+    Component(dgp, "dgp (protocol)", "Python", "HOW a causal model propagates a deficit: fit / sample / intervene")
     Component(utils, "utils / causal_graph", "Python", "RNG helpers, probability normalization, DAG validation")
   }
 
   Boundary(backends, "dgp.backends (injected, lazy)") {
-    Component(gcm, "GcmSCMDGP", "DoWhy/gcm", "SCM via graphical causal models")
-    Component(pymc, "PyMCSCMDGP", "PyMC", "SCM via Bayesian modelling")
+    Component(gcm, "GcmDGP", "DoWhy/gcm", "SCM via graphical causal models")
+    Component(pymc, "PymcDGP", "PyMC", "SCM via Bayesian modelling")
   }
 
   Boundary(gens, "badgers.generators (per modality)") {
@@ -267,11 +267,12 @@ Adding a strategy means adding a sampler, not a generator ([ADR-006](ADR/ADR-006
 
 ### 5.4 DGP Contract
 
-**ID:** `SYE-CORE-DGP` · **Realization:** `Software` (`badgers/core/dgp/protocol.py`, `base.py`, `edits.py`, `views.py`)
+**ID:** `SYE-CORE-DGP` · **Realization:** `Software` (`badgers/core/dgp/base.py` ? one base class `DGP`)
 
-**Responsibility:** Defines the causal contract (`fit_node` / `response` / `draw_noise`)
-and the generic `DGPMixin` implementing sample / intervene / structural generation;
-read-only structural views and free-function structure edits. This is the mechanism by
+**Responsibility:** Defines the causal whole-graph contract (`fit` / `sample` /
+`intervene`, per ADR-008). Badgers ships NO causal mechanism of its own —
+every fitted mechanism, noise law and posterior draw belongs to an injected
+backend. This is the mechanism by
 which a deficit injected into a parent node propagates through the causal graph to the
 child nodes that depend on it
 ([FR-CAUS-01](#54-dgp-contract), [FR-CAUS-03](#55-dgp-backends)).
@@ -279,20 +280,27 @@ child nodes that depend on it
 **Interfaces:**
 - Input: structural causal model definition + node edits (from generator)
 - Output: simulated/intervened data (to generator)
-- Delegation: node fitting/response to an injected backend ([SYE-DGP-BE](#55-dgp-backends))
+- Delegation: whole-graph fit/propagation to an injected backend ([SYE-DGP-BE](#55-dgp-backends))
 
 ### 5.5 DGP Backends
 
 **ID:** `SYE-DGP-BE` · **Realization:** `Software` (`badgers/core/dgp/backends/`, lazy imports)
 
-**Responsibility:** Concrete SCM engines behind the DGP contract: `GcmSCMDGP` (DoWhy/gcm)
-and `PyMCSCMDGP` (PyMC). Backends are injected into generators; a generator cannot name a
-backend. Heavy third-party dependencies are imported lazily so the base install stays
-light ([ADR-007](ADR/ADR-007_import_contracts.md) layering).
+**Responsibility:** Concrete SCM engines behind the whole-graph DGP contract (`fit` /
+`sample` / `intervene`, [ADR-008](ADR/ADR-008_whole_graph_dgp_protocol.md)):
+`GcmDGP` (DoWhy/gcm) and `PymcDGP` (PyMC).
+Backends are injected into generators; a generator cannot name a backend. Each backend owns
+its per-node evaluation and batched intervention strategy internally (vectorized
+mechanism evaluation, one coherent parameter draw per cascade). A planned third backend on
+pgmpy was **dropped** 2026-12-22: benchmark evidence (`benchmarks/generators/tabular_data/
+_causal_backends.py`) shows pgmpy's per-row do-loop ~555× the algebra with no vectorized path.
+Heavy third-party dependencies are imported lazily so the base install stays light
+([ADR-007](ADR/ADR-007_import_contracts.md) layering).
 
 **Interfaces:**
-- Input: DGP protocol calls ([SYE-CORE-DGP](#54-dgp-contract))
-- Output: fitted-node responses, noise draws
+- Input: DGP protocol calls — `fit(X)`, `sample(rng, n)`, `intervene(rows, nodes, values, rng)`
+  ([SYE-CORE-DGP](#54-dgp-contract), [ADR-008](ADR/ADR-008_whole_graph_dgp_protocol.md))
+- Output: sampled / intervened row arrays (pinned nodes, recomputed descendants)
 - Dependency direction: backends → DGP contract → utils; never the reverse
 
 ### 5.6 Tabular Generators
@@ -305,10 +313,15 @@ causal variant (`CausalGenerator` shared base). Value synthesis is family-specif
 the outlier family routes it through the shared OOD samplers
 ([SYE-CORE-SMP](#53-samplers), [ADR-006](ADR/ADR-006_shared_ood_samplers.md)), additive noise draws from a frozen scipy
 distribution (`distribution.rvs`), missingness deletes rows, drift shifts values,
-causal variants perform DGP surgery. Composes selectors ([SYE-CORE-SEL](#52-selectors)),
+causal variants perform DGP surgery. The noise family additionally covers **label
+noise** ([FR-TAB-07](../SYS2/SYS2-REQUIREMENTS.md#31-tabular-data-quality-generators-syf-tab), [FR-TAB-08](../SYS2/SYS2-REQUIREMENTS.md#31-tabular-data-quality-generators-syf-tab)): it corrupts the supervised target column (an integer
+column position inside `X`) instead of the features — symmetric flips via the selector
+contract (default `BernoulliSelector` over the target column) and class-conditional
+flips via per-class rate draws, each replacing the target value with a uniformly chosen
+other class value. Composes selectors ([SYE-CORE-SEL](#52-selectors)),
 samplers ([SYE-CORE-SMP](#53-samplers)) and the DGP mixin
 ([SYE-CORE-DGP](#54-dgp-contract)); reports deficit labels per family semantics
-([FR-TAB-01](../SYS2/SYS2-REQUIREMENTS.md#31-tabular-data-quality-generators-syf-tab)…06, [FR-CAUS-01](../SYS2/SYS2-REQUIREMENTS.md#32-causal-dgp-based-tabular-generators-syf-caus)…03, [FR-GT-01](../SYS2/SYS2-REQUIREMENTS.md#34-uniform-documented-deficit-label-reporting-syf-gt)…05).
+([FR-TAB-01](../SYS2/SYS2-REQUIREMENTS.md#31-tabular-data-quality-generators-syf-tab)…08, [FR-CAUS-01](../SYS2/SYS2-REQUIREMENTS.md#32-causal-dgp-based-tabular-generators-syf-caus)…03, [FR-GT-01](../SYS2/SYS2-REQUIREMENTS.md#34-uniform-documented-deficit-label-reporting-syf-gt)…05).
 
 **Interfaces:**
 - Input: `X` + parameters + seeded RNG, from caller
@@ -425,19 +438,18 @@ title IAS-UC01-03 — Causal deficit propagation\nrefines UC-01/UC-02 (FR-CAUS-0
 participant "Caller" as SRC
 participant "SYE-GEN-TAB\ncausal generator" as GEN
 participant "SYE-CORE-SEL" as SEL
-participant "SYE-CORE-DGP\nDGPMixin" as DGP
-participant "SYE-DGP-BE\nGcmSCMDGP / PyMCSCMDGP\n(injected)" as BE
+participant "SYE-CORE-DGP" as DGP
+participant "SYE-DGP-BE\nGcmDGP / PymcDGP\n(injected)" as BE
 
 SRC -> GEN : generate(X, selector, ...)
 GEN -> DGP : require fitted DGP on the\nORIGINAL X (lazily fit if unfitted)
-DGP -> BE : fit_node (backend engine)
+DGP -> BE : whole-graph fit (backend engine)
 BE --> DGP : fitted structural equations
 GEN -> SEL : get_selected_fields(X, selector, rng)\n(realizes on UN-mutated X;\nselected rows are the seeds)
 SEL --> GEN : bool field + seed rows
 GEN -> GEN : copy seed rows, pin selected cells\nto OOD values (Pearl surgery)
 GEN -> DGP : intervene(copied rows, pinned nodes)
-DGP -> BE : response / draw_noise
-BE --> DGP : fresh noise for descendants
+DGP -> BE : backend-private per-node evaluation,\nfresh noise for descendants (caller rng)
 DGP --> GEN : copied rows with pinned targets\nand recomputed descendants
 GEN -> GEN : record labels, append rows
 GEN --> SRC : Xt (defect visible in source\nattribute AND its dependents)
@@ -560,7 +572,7 @@ bus. Payload schema = Python/numpy/pandas types; frequency = per call.
 | ISI-BASE-GEN | `generate(X, **params) -> Xt` | [SYE-CORE-BASE](#51-generator-foundation) | caller, [SYE-GEN-TAB](#56-tabular-generators), [SYE-GEN-MOD](#57-other-modality-generators) | container-agnostic input (DataFrame/array/list) + kwargs → `np.ndarray` out | per generator call |
 | ISI-SEL-GEN | `selector(X, targets) -> dict[int, mask-or-score]` | [SYE-CORE-SEL](#52-selectors) | [SYE-GEN-TAB](#56-tabular-generators), [SYE-GEN-MOD](#57-other-modality-generators) | column positions → bool masks or float scores in [0, 1] | once per generate() |
 | ISI-SMP-GEN | `Sampler.sample(rng, X, columns, n) -> values` | [SYE-CORE-SMP](#53-samplers) | [SYE-GEN-TAB](#56-tabular-generators), [SYE-GEN-MOD](#57-other-modality-generators) | RNG + data + columns → synthetic values | once per generate() |
-| ISI-DGP-BE | `DGP.fit_node / response / draw_noise` | [SYE-DGP-BE](#55-dgp-backends) | [SYE-CORE-DGP](#54-dgp-contract) | SCM node definitions → fitted responses/noise | per causal generate() |
+| ISI-DGP-BE | `DGP.fit / sample / intervene` | [SYE-DGP-BE](#55-dgp-backends) | [SYE-CORE-DGP](#54-dgp-contract) | SCM definition → fitted whole-graph engine | per causal generate() |
 | ISI-BASE-LBL | deficit-label getters (`*_labels_` / row-level getters; uniform accessor per [FR-GT-03](../SYS2/SYS2-REQUIREMENTS.md#34-uniform-documented-deficit-label-reporting-syf-gt)) | [SYE-GEN-TAB](#56-tabular-generators), [SYE-GEN-MOD](#57-other-modality-generators) | caller | per-family label semantics, input- vs output-row reference documented | after generate() |
 | ISI-BENCH-GEN | benchmark registration & execution | [SYE-BENCH](#58-benchmark-framework) | [SYE-GEN-TAB](#56-tabular-generators), [SYE-GEN-MOD](#57-other-modality-generators) | auto-registered benchmark modules → timed runs | development-time |
 
@@ -643,9 +655,11 @@ Each mirror records its motivating NFR/SHN per TRR-10.
 | [FR-TAB-04](../SYS2/SYS2-REQUIREMENTS.md#31-tabular-data-quality-generators-syf-tab) | [SYE-GEN-TAB](#56-tabular-generators) | Software | Family-specific parameter validation |
 | [FR-TAB-05](../SYS2/SYS2-REQUIREMENTS.md#31-tabular-data-quality-generators-syf-tab) | [SYE-CORE-BASE](#51-generator-foundation) | Software | Pipeline chaining of generators |
 | [FR-TAB-06](../SYS2/SYS2-REQUIREMENTS.md#31-tabular-data-quality-generators-syf-tab) | [SYE-GEN-TAB](#56-tabular-generators), [SYE-CORE-SMP](#53-samplers) | Software | Linear-scaling property; [ADR-004](ADR/ADR-004_vectorized_numpy.md) vectorization |
+| [FR-TAB-07](../SYS2/SYS2-REQUIREMENTS.md#31-tabular-data-quality-generators-syf-tab) | [SYE-GEN-TAB](#56-tabular-generators), [SYE-CORE-SEL](#52-selectors) | Software | Symmetric label noise: target-column flips via the selector contract; rationale in SYS1 [Q10](../SYS1/SYS1-DOMAIN.md#9-open-questions) |
+| [FR-TAB-08](../SYS2/SYS2-REQUIREMENTS.md#31-tabular-data-quality-generators-syf-tab) | [SYE-GEN-TAB](#56-tabular-generators), [SYE-CORE-SEL](#52-selectors) | Software | Class-conditional label noise: per-class rates via the new `ClassBernoulliSelector` preset (SYS1 [Q10](../SYS1/SYS1-DOMAIN.md#9-open-questions), resolved 2026-12-18) |
 | [FR-CAUS-01](../SYS2/SYS2-REQUIREMENTS.md#32-causal-dgp-based-tabular-generators-syf-caus) | [SYE-GEN-TAB](#56-tabular-generators), [SYE-CORE-DGP](#54-dgp-contract) | Software | Deficit in parent node propagates to dependent child nodes |
 | [FR-CAUS-02](../SYS2/SYS2-REQUIREMENTS.md#32-causal-dgp-based-tabular-generators-syf-caus) | [SYE-CORE-DGP](#54-dgp-contract), [SYE-DGP-BE](#55-dgp-backends) | Software | DGP contract + injected backend engines |
-| [FR-CAUS-03](../SYS2/SYS2-REQUIREMENTS.md#32-causal-dgp-based-tabular-generators-syf-caus) | [SYE-CORE-DGP](#54-dgp-contract), [SYE-GEN-TAB](#56-tabular-generators) | Software | Structural edits/views semantics |
+| [FR-CAUS-03](../SYS2/SYS2-REQUIREMENTS.md#32-causal-dgp-based-tabular-generators-syf-caus) | [SYE-CORE-DGP](#54-dgp-contract), [SYE-GEN-TAB](#56-tabular-generators) | Software | Whole-graph intervention semantics |
 | [FR-SEL-01](../SYS2/SYS2-REQUIREMENTS.md#33-unified-selector-contract-syf-sel) | [SYE-CORE-SEL](#52-selectors) | Software | Selector contract + presets |
 | [FR-SEL-02](../SYS2/SYS2-REQUIREMENTS.md#33-unified-selector-contract-syf-sel) | [SYE-CORE-SEL](#52-selectors) | Software | Preset set extensible without contract change |
 | [FR-SEL-03](../SYS2/SYS2-REQUIREMENTS.md#33-unified-selector-contract-syf-sel) | [SYE-CORE-SEL](#52-selectors), [SYE-GEN-TAB](#56-tabular-generators) | Software | Masks computed on un-mutated input |
@@ -688,9 +702,10 @@ Each mirror records its motivating NFR/SHN per TRR-10.
 | Suitability of reused elements | Review | The whole architecture reuses existing, reviewed in-repo code (core contracts, generators, benchmark framework) — no green-field risk; SYS2 §11 feasibility rows record per-requirement status | all SYE |
 | Performance of the core data flow | Benchmark ([ADR-003](ADR/ADR-003_benchmark_auto_registration.md)/0005, `python -m benchmarks run`) | Vectorized paths ([ADR-004](ADR/ADR-004_vectorized_numpy.md)) meet baselines; regressions detected pre-release; supports PM §4 estimates | [SYE-BENCH](#58-benchmark-framework), [SYE-GEN-TAB](#56-tabular-generators), [ADR-004](ADR/ADR-004_vectorized_numpy.md), [ADR-005](ADR/ADR-005_baseline_regression_detection.md) |
 | Tension: abstraction vs runtime overhead | Estimate + benchmark | One extra call layer per contract is negligible vs NumPy vectorized cost; accepted (§1 tension arrow) | [ADR-007](ADR/ADR-007_import_contracts.md), [ADR-004](ADR/ADR-004_vectorized_numpy.md) |
+| Protocol granularity: per-node vs whole-graph | Spike evidence (2026-12-22): batched row-wise intervention on all three backends (gcm 0.001 s / PyMC 0.44 s / pgmpy affine-batch 0.002 s for 10k rows vs ~77 s per-row naive) | Whole-graph contract adopted; per-node verbs become backend-private ([ADR-008](ADR/ADR-008_whole_graph_dgp_protocol.md)); adapter cost drops from ~350–400 to ~60 lines (pgmpy) | [SYE-DGP-BE](#55-dgp-backends), [SYE-CORE-DGP](#54-dgp-contract), [ADR-008](ADR/ADR-008_whole_graph_dgp_protocol.md) |
 | Extension without core modification | Review of PR history + lint-imports | Generators added to date required no core changes; enforced by import contracts in CI | [SYE-CORE-BASE](#51-generator-foundation), [SYE-CORE-SEL](#52-selectors), [SYE-CORE-SMP](#53-samplers), [SYE-CORE-DGP](#54-dgp-contract), [ADR-007](ADR/ADR-007_import_contracts.md) |
 | Maintainability over life cycle | Review | Layering + four contracts keep per-family code small; changelog + semver govern API evolution ([NFR-IOP-01](../SYS2/SYS2-REQUIREMENTS.md#4-non-functional-requirements)) | [SYE-CORE-BASE](#51-generator-foundation) |
-| Lazy backend imports | Analysis of packaging | Heavy causal backends (DoWhy/gcm, PyMC) imported on first use only; base install stays light | [SYE-DGP-BE](#55-dgp-backends) |
+| Lazy backend imports | Analysis of packaging | Heavy causal backends (DoWhy/gcm, PyMC, pgmpy) imported on first use only; base install stays light | [SYE-DGP-BE](#55-dgp-backends) |
 | Support for project estimates | PM §4 cross-check | Benchmark suite gives quantitative per-generator cost data supporting work-package estimates | [SYE-BENCH](#58-benchmark-framework) |
 
 ### 12.2 Special Characteristics [option: OPT-HW]

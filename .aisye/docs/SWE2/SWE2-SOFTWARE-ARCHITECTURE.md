@@ -83,7 +83,7 @@ System_Boundary(soi, "badgers (one pip package)") {
     Container(core_base, "SWC-CORE-BASE", "Python (badgers/core: base, pipeline, decorators, utils)", "generate() contract, Pipeline chaining, input validation and conversion, RNG helpers")
     Container(core_sel, "SWC-CORE-SEL", "Python (badgers/core/selectors)", "Selector presets; WHICH rows/cells get a deficit")
     Container(core_smp, "SWC-CORE-SMP", "Python (badgers/core/sampling)", "OOD sampler strategies; WHAT values are injected")
-    Container(core_dgp, "SWC-CORE-DGP", "Python (badgers/core/dgp: protocol, base, edits, views)", "DGP contract + DGPMixin; HOW a deficit propagates in a causal graph")
+    Container(core_dgp, "SWC-CORE-DGP", "Python (badgers/core/dgp: base.py, one base class DGP)", "DGP whole-graph contract (fit/sample/intervene); HOW a deficit propagates in a causal graph")
   }
 
   Boundary(be, "DGP backends (injected, lazy)  [badgers.core.dgp.backends]") {
@@ -106,11 +106,11 @@ Rel(user, gen_mod, "instantiate generator with seeded random_generator")
 Rel(devr, gens, "compose contracts (Python call)")
 Rel(core_base, core_sel, "selector types")
 Rel(core_base, core_smp, "sampler types + factory helpers")
-Rel(core_base, core_dgp, "DGP mixin types")
+Rel(core_base, core_dgp, "DGP protocol types")
 Rel(gen_tab, core_base, "inherits/validates via preprocess_inputs")
 Rel(gen_tab, core_sel, "consumes selector instance")
 Rel(gen_tab, core_smp, "consumes sampler instance")
-Rel(gen_tab, core_dgp, "uses DGPMixin for causal variants")
+Rel(gen_tab, core_dgp, "uses the DGP whole-graph verbs for causal variants")
 Rel(gen_mod, core_base, "inherits/validates via preprocess_inputs")
 Rel(gen_mod, core_sel, "consumes selector instance")
 Rel(core_dgp, dgp_be, "protocol calls (backend injected at construction)")
@@ -177,13 +177,13 @@ participant "SWC-DGP-BE" as BE
 participant "SWC-CORE-SEL" as S
 
 U -> G : generate(X, dgp=..., selector=..., node=..., seed=rng)
-G -> D : DGPMixin: fit original SCM lazily
-D -> BE : fit_node(node) per node (backend injected)
-BE --> D : fitted node models
+G -> D : fit the original SCM lazily (dgp.fit on clean X)
+D -> BE : whole-graph fit (backend injected)
+BE --> D : fitted SCM
 G -> S : selector(X, [node]) -> mask
 S --> G : parent-node defect sites
-G -> D : intervene: inject deficit at parent node
-D -> BE : response(parent) + draw_noise()
+G -> D : intervene: pin deficit values at parent node
+D -> BE : backend-private per-node evaluation (noise from caller rng)
 BE --> D : intervened values
 D -> D : propagate deficit to child nodes via graph edges
 D --> G : intervened dataset
@@ -234,7 +234,7 @@ B --> U : timing report / regression verdict
 | `SWC-CORE-BASE` | `badgers.core` (base, pipeline, decorators, utils) | [SYE-CORE-BASE](../SYS3/SYS3-ARCHITECTURE.md#51-generator-foundation) | Python 3.11–3.14 | In-process (one pip package) | `generate(X, **params)` contract, `Pipeline` chaining, input validation and conversion, RNG/probability helpers |
 | `SWC-CORE-SEL` | `badgers.core.selectors` | [SYE-CORE-SEL](../SYS3/SYS3-ARCHITECTURE.md#52-selectors) | Python | In-process (one pip package) | Selector presets (instances, no registry); selection specs along the two axes (SYS1 [Q8](../SYS1/SYS1-DOMAIN.md#9-open-questions)) |
 | `SWC-CORE-SMP` | `badgers.core.sampling` | [SYE-CORE-SMP](../SYS3/SYS3-ARCHITECTURE.md#53-samplers) | Python | In-process (one pip package) | OOD sampler strategies + factory helpers (`Sampler.sample`) |
-| `SWC-CORE-DGP` | `badgers.core.dgp` (protocol, base, edits, views) | [SYE-CORE-DGP](../SYS3/SYS3-ARCHITECTURE.md#54-dgp-contract) | Python | In-process (one pip package) | DGP contract (`fit_node`/`response`/`draw_noise`), `DGPMixin`, structural edits and views |
+| `SWC-CORE-DGP` | `badgers.core.dgp` (base.py, one base class DGP) | [SYE-CORE-DGP](../SYS3/SYS3-ARCHITECTURE.md#54-dgp-contract) | Python | In-process (one pip package) | Whole-graph DGP contract (`fit`/`sample`/`intervene`); no shipped backend, no edit vocabulary |
 | `SWC-DGP-BE` | `badgers.core.dgp.backends` | [SYE-DGP-BE](../SYS3/SYS3-ARCHITECTURE.md#55-dgp-backends) | Python + DoWhy/gcm, PyMC (lazy imports, optional extras) | In-process (one pip package) | Concrete SCM engines behind the DGP protocol; never imported by generators |
 | `SWC-GEN-TAB` | `badgers.generators.tabular_data` | [SYE-GEN-TAB](../SYS3/SYS3-ARCHITECTURE.md#56-tabular-generators) | Python + NumPy 2.x, pandas | In-process (one pip package) | Tabular deficit families (outliers, noise, missingness, drift, imbalance), direct and causal variants, deficit labels |
 | `SWC-GEN-MOD` | `badgers.generators.{time_series,graph,text,image,geolocated_data}` | [SYE-GEN-MOD](../SYS3/SYS3-ARCHITECTURE.md#57-other-modality-generators) | Python + modality-native containers | In-process (one pip package) | Non-tabular deficits on the same contracts (time series, graph, text; image/geolocated stubs) |
@@ -254,7 +254,7 @@ B --> U : timing report / regression verdict
 | Caller ↔ generator (`generate(X, **params) -> Xt`) | `SWC-CORE-BASE` (contract mechanism; generator packages provide family implementations) | Caller | [SWR-IF-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) | [ISI-BASE-GEN](../SYS3/SYS3-ARCHITECTURE.md#71-internal-interfaces-call-contracts) |
 | Generator ↔ selector (`selector(X, targets) -> {target: mask or score}`) | `SWC-CORE-SEL` | generators (tabular and other modalities) | [SWR-IF-02](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) | [ISI-SEL-GEN](../SYS3/SYS3-ARCHITECTURE.md#71-internal-interfaces-call-contracts) |
 | Generator ↔ sampler (`Sampler.sample(rng, X, columns, n) -> values`) | `SWC-CORE-SMP` | tabular outlier family | [SWR-IF-03](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) | [ISI-SMP-GEN](../SYS3/SYS3-ARCHITECTURE.md#71-internal-interfaces-call-contracts) |
-| DGP mixin ↔ backend (`fit_node` / `response` / `draw_noise`) | `SWC-DGP-BE` | DGP mixin (injected at construction) | [SWR-IF-04](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) | [ISI-DGP-BE](../SYS3/SYS3-ARCHITECTURE.md#71-internal-interfaces-call-contracts) |
+| DGP ↔ backend (`fit` / `sample` / `intervene`) | `SWC-DGP-BE` | DGP consumers (injected at construction) | [SWR-IF-04](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) | [ISI-DGP-BE](../SYS3/SYS3-ARCHITECTURE.md#71-internal-interfaces-call-contracts) |
 | Caller ↔ deficit-label getters | generator packages (family semantics) via the shared base mechanism | Caller | [SWR-IF-05](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) | [ISI-BASE-LBL](../SYS3/SYS3-ARCHITECTURE.md#71-internal-interfaces-call-contracts) |
 | Benchmark framework ↔ generators (timed runs) | generator modules (auto-registered) | benchmark CLI (development-time) | [SWR-IF-06](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) | [ISI-BENCH-GEN](../SYS3/SYS3-ARCHITECTURE.md#71-internal-interfaces-call-contracts) |
 
@@ -293,9 +293,15 @@ B --> U : timing report / regression verdict
 | [SWR-TAB-04](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab) | `SWC-GEN-TAB` | |
 | [SWR-TAB-05](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab) | `SWC-CORE-BASE` | `Pipeline` chaining |
 | [SWR-TAB-06](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab) | `SWC-GEN-TAB` | Mechanism note [ADR-004](../SYS3/ADR/ADR-004_vectorized_numpy.md) |
+| [SWR-TAB-07](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab) | `SWC-GEN-TAB` | `noise/` subpackage; selector contract reuse |
+| [SWR-TAB-08](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab) | `SWC-GEN-TAB` | `noise/` subpackage; per-class rates via the `ClassBernoulliSelector` core preset |
 | [SWR-CAUS-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | `SWC-GEN-TAB` | `CausalGenerator` lives in the tabular package |
 | [SWR-CAUS-02](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | `SWC-DGP-BE` | Backend contract stability; injected, never imported |
-| [SWR-CAUS-03](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | `SWC-CORE-DGP` | Propagation mechanism (`DGPMixin`) |
+| [SWR-CAUS-03](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | `SWC-CORE-DGP` | Propagation mechanism (whole-graph intervention semantics, the base class's cascade walk) |
+| [SWR-CAUS-04](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | `SWC-CORE-DGP` | Whole-graph protocol ([ADR-008](../SYS3/ADR/ADR-008_whole_graph_dgp_protocol.md)); per-node verbs become backend-private |
+| [SWR-CAUS-05](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | `SWC-DGP-BE` | `GcmDGP` adapter; lazy `dowhy` extra (pgmpy backend dropped 2026-12-22, benchmark evidence) |
+| [SWR-CAUS-06](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | `SWC-GEN-TAB` | Missingness-as-selectors (SYS1 Q6) in the missingness subpackage |
+| [SWR-CAUS-07](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | `SWC-GEN-TAB` | `*Classes` keep/merge decision (SYS1 Q3) |
 | [SWR-SEL-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#33-unified-selector-contract-swf-sel) | `SWC-CORE-SEL` | |
 | [SWR-SEL-02](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#33-unified-selector-contract-swf-sel) | `SWC-CORE-SEL` | |
 | [SWR-SEL-03](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#33-unified-selector-contract-swf-sel) | `SWC-CORE-SEL` | Two-axes presets (SYS1 Q8) |

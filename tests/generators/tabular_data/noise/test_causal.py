@@ -1,4 +1,4 @@
-"""Tests for CausalNoiseGenerator."""
+﻿"""Tests for CausalNoiseGenerator."""
 
 import numpy as np
 import pytest
@@ -94,12 +94,12 @@ def test_generate__noise_propagates_recompute(chain_data, make_gcm_dgp):
     dB = Xt[:, 1] - X_orig[:, 1]
     dC = Xt[:, 2] - X_orig[:, 2]
     dY_det = (
-        gen.dgp.response("Y", Xt[:, [0]])
-        - gen.dgp.response("Y", X_orig[:, [0]])
+        gen.dgp._response("Y", Xt[:, [0]])
+        - gen.dgp._response("Y", X_orig[:, [0]])
     )
     dZ_det = (
-        gen.dgp.response("Z", Xt[:, [1]])
-        - gen.dgp.response("Z", X_orig[:, [1]])
+        gen.dgp._response("Z", Xt[:, [1]])
+        - gen.dgp._response("Z", X_orig[:, [1]])
     )
     # Fresh-noise residual is zero-mean: the deterministic shift comes
     # through exactly in expectation.
@@ -229,3 +229,4 @@ def test_generate__selector_gates_expanded_rows__data_not_labels(chain_data, mak
     # expanded row j corresponds to seed row j // n_copies
     seed_of = unselected_rows // 3
     np.testing.assert_array_equal(Xt[unselected_rows], X[seed_of])
+

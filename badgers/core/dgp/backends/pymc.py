@@ -15,9 +15,10 @@ convention this adapter accepts (PyMC 6.3.2):
   parent RVs; they are numeric-encoded floats in sampled arrays.
 
 Badgers does NOT replace PyMC: ``fit`` is one ``pm.sample`` (the FULL
-posterior is kept — never a mean); sampling/interventions run on the
-generic ``DGPMixin`` path with ONE coherent pinned posterior draw per
-cascade (see :meth:`~badgers.core.dgp.base.DGPMixin.pick_parameters`).
+posterior is kept — never a mean); ``sample``/``intervene`` resolve ONE
+coherent posterior draw per cascade from the caller's rng (backend-private
+``_pin``) and run on the private whole-graph cascade algebra
+(the base class ``badgers.core.dgp.base.DGP``).
 
 Why op-by-op graph rebuild instead of ``clone_replace``: pytensor
 reconciles static shapes and pins a ``SpecifyShape`` node to the
@@ -36,18 +37,18 @@ import numpy as np
 import pytensor
 import pytensor.tensor as pt
 
-from badgers.core.dgp.base import DGPMixin
+from badgers.core.dgp.base import DGP
 
 # additive continuous families: params (op signature order, after
 # rng/size), which entry is the location, which the scale
-_ADDITIVE_FAMILIES = {
+_LOC_SCALE_FAMILIES = {
     "NormalRV": ("mu", "sigma"),
     "StudentTRV": ("nu", "mu", "sigma"),
     "LaplaceRV": ("mu", "b"),
 }
 # discrete families: their parameters depend on PARENT VALUES, so they
-# are sampled wholesale in draw_noise (pending-capture pattern)
-_DISCRETE_FAMILIES = ("BernoulliRV", "PoissonRV", "BinomialRV", "CategoricalRV")
+# are sampled wholesale in _draw_noise (pending-capture pattern)
+_WHOLE_DRAW_FAMILIES = ("BernoulliRV", "PoissonRV", "BinomialRV", "CategoricalRV")
 
 
 def _rebuild(var, subst, memo):
@@ -72,45 +73,46 @@ def _rebuild(var, subst, memo):
     return memo[var]
 
 
-class _ParameterDrawView(DGPMixin):
-    """One pinned posterior draw of a fitted :class:`PyMCSCMDGP` carrier.
+class _OnePosteriorDrawDGP(DGP):
+    """The fitted :class:`PymcDGP` restricted to ONE posterior draw.
 
-    ``response``/``draw_noise`` evaluate the carrier's compiled node
-    functions with THIS draw's parameter values; all other protocol
-    verbs (fit/sample/intervene) are the generic mixin algebra executed
-    through this parameter draw's mechanisms.
+    All per-node evaluations use THIS draw's parameter values (fixed
+    numbers — no re-drawing); the whole-graph verbs (``sample`` /
+    ``intervene``) run the shared cascade engine through these
+    one-draw mechanisms.
     """
 
-    def __init__(self, carrier, index):
+    def __init__(self, carrier, posterior_draw_index):
         self._carrier = carrier
-        self._index = int(index)
+        self._posterior_draw_index = int(posterior_draw_index)
         self.graph = carrier.graph
         self.column_mapping = carrier.column_mapping
-
-    def fit_node(self, node, parents, data):
-        raise NotImplementedError(
-            "PyMCSCMDGP fits the whole model in fit() — per-node "
-            "mechanism fitting is not applicable"
-        )
 
     def is_fitted(self):
         return self._carrier.is_fitted()
 
     def _pinned(self):
-        return self._carrier._pinned_params(self._index)
+        return self._carrier._pinned_params(self._posterior_draw_index)
 
-    def response(self, node, parent_values):
-        return self._carrier.response(node, parent_values, pinned=self._pinned())
-
-    def draw_noise(self, node, rng, n):
-        return self._carrier.draw_noise(node, rng, n, pinned=self._pinned())
-
-    def pick_parameters(self, rng=None):
-        """Already pinned: idempotent."""
+    def _resolve_parameters(self, rng=None):
+        """Already resolved: idempotent (this IS one posterior draw)."""
         return self
 
+    def _response(self, node, parent_values):
+        return self._carrier._response(node, parent_values, pinned=self._pinned())
 
-class PyMCSCMDGP(DGPMixin):
+    def _draw_noise(self, node, rng, n):
+        return self._carrier._draw_noise(node, rng, n, pinned=self._pinned())
+
+    def _structural(self, node, parent_values, rng, n):
+        """One node's values for a cascade: the pinned-draw location
+        (deterministic part) plus fresh centered noise — evaluated from
+        THIS draw's parameters, without the pending-capture detour."""
+        return self._carrier._structural(node, parent_values, rng, n,
+                                         pinned=self._pinned())
+
+
+class PymcDGP(DGP):
     """Plug a user-built PyMC causal model into badgers.
 
     Args:
@@ -132,10 +134,10 @@ class PyMCSCMDGP(DGPMixin):
         self.column_mapping = dict(column_mapping)
         self.n_draws = int(n_draws)
         self._idata = None
-        self._fns = {}        # node -> compiled param functions
-        self._families = {}   # node -> (family name, param exprs)
-        self._param_inputs = {}  # node -> fresh inputs per referenced RV
-        self._pending = {}    # node -> params evaluated by the last
+        self._node_functions = {}        # node -> compiled parameter functions
+        self._families = {}   # node -> (family name, loc/scale param roles)
+        self._node_function_inputs = {}  # node -> pytensor inputs per referenced RV
+        self._last_response_params = {}    # node -> params evaluated by the last
         # response call (draw_noise reuses them)
         self._free_names = None
         self._sampled = False
@@ -173,11 +175,11 @@ class PyMCSCMDGP(DGPMixin):
             if not rv.owner or rv.owner.inputs is None:
                 raise ValueError(f"Node '{name}' is not a random variable.")
             family = type(rv.owner.op).__name__
-            if family not in _ADDITIVE_FAMILIES and family not in _DISCRETE_FAMILIES:
+            if family not in _LOC_SCALE_FAMILIES and family not in _WHOLE_DRAW_FAMILIES:
                 raise NotImplementedError(
-                    f"PyMCSCMDGP does not support distribution family "
+                    f"PymcDGP does not support distribution family "
                     f"{family} for node '{name}' yet. Supported: "
-                    f"{sorted(_ADDITIVE_FAMILIES) + list(_DISCRETE_FAMILIES)}."
+                    f"{sorted(_LOC_SCALE_FAMILIES) + list(_WHOLE_DRAW_FAMILIES)}."
                 )
             # official graph: predecessors minus parameter RVs = parents
             parents = {
@@ -232,8 +234,8 @@ class PyMCSCMDGP(DGPMixin):
 
     def _compile_nodes(self):
         """Compile per-node parameter functions with shape-free inputs."""
-        self._fns = {}
-        self._param_inputs = {}
+        self._node_functions = {}
+        self._node_function_inputs = {}
         for node in self.graph.nodes:
             rv = self._scm.named_vars[node]
             family = type(rv.owner.op).__name__
@@ -288,60 +290,93 @@ class PyMCSCMDGP(DGPMixin):
                 pytensor.function(inputs, expr, on_unused_input="ignore")
                 for expr in rebuilt
             ]
-            self._fns[node] = fns
-            self._param_inputs[node] = inputs
-            self._families[node] = (family, _ADDITIVE_FAMILIES.get(family))
+            self._node_functions[node] = fns
+            self._node_function_inputs[node] = inputs
+            self._families[node] = (family, _LOC_SCALE_FAMILIES.get(family))
 
     def is_fitted(self):
         """True iff the posterior is sampled and every node is compiled."""
         return (
             self._sampled
-            and all(node in self._fns for node in self.graph.nodes)
+            and all(node in self._node_functions for node in self.graph.nodes)
         )
 
-    def _posterior_flat(self, name):
+    def _posterior_values(self, name):
         """(chains, draws, *shape) -> (chains*draws, *shape)."""
         values = np.asarray(self._idata.posterior[name].values)
         return values.reshape((-1,) + values.shape[2:])
 
-    def _pinned_params(self, index):
-        return {name: self._posterior_flat(name)[index]
+    def _pinned_params(self, posterior_draw_index):
+        return {name: self._posterior_values(name)[posterior_draw_index]
                 for name in self._free_names}
 
-    def pick_parameters(self, rng=None):
+    def _resolve_parameters(self, rng=None):
         """Select ONE coherent posterior draw (from ``rng``) for this
-        cascade; return a ``_ParameterDrawView``."""
+        cascade; return a ``_OnePosteriorDrawDGP``."""
         if self._free_names:
-            total = self._posterior_flat(self._free_names[0]).shape[0]
+            total = self._posterior_values(self._free_names[0]).shape[0]
         else:
             total = 1  # degenerate SCM: all parameters fixed constants
-        return _ParameterDrawView(self, int(rng.integers(total)))
+        return _OnePosteriorDrawDGP(self, int(rng.integers(total)))
 
     # -- evaluation ----------------------------------------------------------
 
-    def _eval(self, node, parent_values, pinned, which):
-        fns = self._fns[node]
-        inputs = self._param_inputs[node]
-        args = []
-        # inputs order: parents first, then free params — matching the
-        # subst dict insertion order in _compile_nodes. parent_values
-        # columns are in get_parents (== graph.predecessors) order.
-        for col in range(parent_values.shape[1]):
-            args.append(parent_values[:, col])
-        for name in self._free_names:
-            args.append(pinned[name])
-        if which == "all":
-            return [np.asarray(fn(*args)) for fn in fns]
-        return np.asarray(fns[which](*args))
+    def _eval(self, node, parent_values, parameter_draw):
+        """All of a node's compiled parameter functions at once, at THIS
+        posterior draw (parents first, then free parameters — matching
+        the input order fixed in _compile_nodes; parent_values columns
+        are in get_parents (== graph.predecessors) order)."""
+        fns = self._node_functions[node]
+        args = [parent_values[:, col]
+                for col in range(parent_values.shape[1])]
+        args += [parameter_draw[name] for name in self._free_names]
+        return [np.asarray(fn(*args)) for fn in fns]
 
-    def response(self, node, parent_values, pinned=None):
+    def _structural(self, node, parent_values, rng, n, pinned=None):
+        """One node's values for a cascade: the location (deterministic
+        part) plus fresh centered noise, evaluated from ONE coherent
+        posterior draw (``pinned`` or the first stored draw)."""
+        pinned = pinned or self._pinned_params(0)
+        family, roles = self._families[node]
+        params = self._eval(node, parent_values, pinned)
+        if family in _WHOLE_DRAW_FAMILIES:
+            return self._draw_discrete(node, family, params, rng, n)
+        loc = np.asarray(params[roles.index("mu")], dtype=float).ravel()
+        if loc.size == 1:
+            loc = np.full(n, float(loc[0] if loc.shape else loc))
+        scale_idx = next(
+            (roles.index(k) for k in ("sigma", "b") if k in roles), None
+        )
+        if scale_idx is not None:
+            scale = np.broadcast_to(
+                np.asarray(params[scale_idx], dtype=float).ravel(), (n,)
+            )
+        else:
+            scale = 1.0
+        if family == "NormalRV":
+            noise = rng.normal(0.0, scale, size=n)
+        elif family == "StudentTRV":
+            nu = np.asarray(params[roles.index("nu")], dtype=float).ravel()
+            if nu.size not in (1, n):
+                raise ValueError(
+                    f"Node '{node}': StudentT nu must be scalar or "
+                    f"per-row (size {n}); got size {nu.size}"
+                )
+            noise = rng.standard_t(nu, size=n) * scale
+        elif family == "LaplaceRV":
+            noise = rng.laplace(0.0, scale, size=n)
+        else:
+            raise NotImplementedError(f"No centered-noise rule for {family}")
+        return loc + noise
+
+    def _response(self, node, parent_values, pinned=None):
         pinned = pinned or self._pinned_params(0)
         family, roles = self._families[node]
         # evaluate ALL parameters once (they may depend on parents);
-        # draw_noise reuses them via _pending — it takes no parents.
-        params = self._eval(node, parent_values, pinned, "all")
-        self._pending[node] = params
-        if family in _DISCRETE_FAMILIES:
+        # draw_noise reuses them via _last_response_params — it takes no parents.
+        params = self._eval(node, parent_values, pinned)
+        self._last_response_params[node] = params
+        if family in _WHOLE_DRAW_FAMILIES:
             # deterministic part contributes nothing: the VALUE comes
             # from draw_noise (whole-distribution draw)
             return np.zeros(parent_values.shape[0])
@@ -350,16 +385,16 @@ class PyMCSCMDGP(DGPMixin):
             loc = np.full(parent_values.shape[0], float(loc[0] if loc.shape else loc))
         return loc
 
-    def draw_noise(self, node, rng, n, pinned=None):
+    def _draw_noise(self, node, rng, n, pinned=None):
         family, roles = self._families[node]
-        if node not in self._pending:
+        if node not in self._last_response_params:
             raise RuntimeError(
-                f"PyMCSCMDGP.draw_noise for node '{node}' requires a "
-                f"preceding response(node, parent_values) call in the "
+                f"PymcDGP._draw_noise for node '{node}' requires a "
+                f"preceding _response(node, parent_values) call in the "
                 f"same cascade"
             )
-        params = self._pending.pop(node)  # set by the preceding response
-        if family in _DISCRETE_FAMILIES:
+        params = self._last_response_params.pop(node)  # set by the preceding response
+        if family in _WHOLE_DRAW_FAMILIES:
             return self._draw_discrete(node, family, params, rng, n)
         # centered noise: loc already returned by response; the shape
         # parameter may be a scalar OR per-row (heteroscedastic)

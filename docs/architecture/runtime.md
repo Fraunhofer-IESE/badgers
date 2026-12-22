@@ -46,17 +46,13 @@ sequenceDiagram
     actor U as Caller
     participant G as CausalGenerator
     participant DGP as DGP (fitted)
-    participant B as Backend
 
     U->>G: generate(X, **params)
     G->>G: _require_dgp(X) — fit lazily if unfitted
     G->>G: selector picks target rows
     G->>DGP: intervene(rows, nodes, values, rng=rng)
-    DGP->>DGP: pick_parameters(rng)
-    loop topological order over descendants
-        DGP->>B: structural(node, parent_values, rng, n)
-        B-->>DGP: response(parents) + draw_noise(node, rng, n)
-    end
+    Note over DGP: backend-private: resolve one coherent<br/>parameter draw from rng (pin)
+    Note over DGP: topological walk over descendants,<br/>recompute each node, fresh noise
     DGP-->>G: intervened rows
     G-->>U: Xt
 ```
@@ -69,8 +65,8 @@ Key properties:
 - An unfitted DGP is fitted lazily on the first `generate(X)`. Fit it explicitly on clean data
   if the pipeline injects several deficits in sequence, otherwise the second generator fits on
   already-contaminated data.
-- `pick_parameters(rng)` is the hook that lets a backend pin one coherent posterior draw per
-  cascade (the PyMC backend overrides it; the default returns `self`).
+- Parameter-uncertainty pinning is resolved inside the backend from the caller's rng — one
+  coherent draw per `sample`/`intervene` call; the protocol has no pinning hook.
 
 ## Scenario 3 — chaining generators
 

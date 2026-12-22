@@ -18,67 +18,56 @@ Validation lives in `badgers.core.causal_graph` as plain functions.
 
 ## 2. Fitted knowledge — the `DGP` protocol
 
-A backend implements exactly **one** operation:
+A backend is a **whole-graph** causal engine behind three verbs (ADR-008):
 
-```python
-fit_node(node, parents, data)
-```
-
-and exposes two views:
-
-| View | Meaning |
+| Verb | Meaning |
 |---|---|
-| `response(node, parent_values)` | the fitted deterministic part |
-| `draw_noise(node, rng, n)` | the node's own shock — parametric or empirical |
+| `fit(X)` | fit every node's mechanism from the data (backend-private strategy) |
+| `sample(rng, n)` | `n` fresh joint rows from the fitted model |
+| `intervene(rows, nodes, values, rng)` | Pearl surgery on GIVEN rows: pin the nodes at `values` (per-row arrays), recompute ALL descendants with fresh noise, touch nothing else |
 
-`fit(X)` is a provided topological loop, not a backend responsibility.
+Plus the two structure attributes every consumer needs: `graph` and
+`column_mapping`.
 
-The DGP is **immutable and rngless**: every stochastic method takes the caller's `rng`, and
-nothing retains training data.
+The per-node decomposition (noise drawing, batching, NaN handling,
+parameter-uncertainty pinning) is the backend's PRIVATE implementation
+detail — nothing outside the backend may depend on it. All randomness
+enters through the caller's `rng` (the DGP stays immutable and rngless in
+spirit: `sample`/`intervene` take the rng, nothing retains it).
 
-## 3. Cascade composition — the `structural` hook
+## 3. Batched propagation — a backend concern
 
-`structural(node, parent_values, rng, n)` composes *one* node's values for a cascade as
+The contract states only the SEMANTICS of an intervention; the batched
+per-row strategy is each backend's private choice:
 
-```
-response(parent_values) + draw_noise(node, rng, n)
-```
+- the gcm backend delegates per node to the mechanism's own
+  `evaluate(parents, noise)` (rounded discrete predictions, class CDFs)
+  while badgers draws the noise with the caller's rng;
+- the PyMC backend resolves ONE coherent posterior draw per
+  `sample`/`intervene` call (from the caller's rng) and runs its compiled
+  node functions on whole (n, d) parent matrices.
 
-This is the default in `DGPMixin`. Backends whose mechanisms are not additive override it — the
-gcm backend delegates to the mechanism's own `evaluate(parents, noise)` (rounded discrete
-predictions, class CDFs) while badgers still draws the noise.
+Badgers ships NO backend of its own: every concrete mechanism lives in an
+optional extra. There is no default backend — a missing `dgp=` is a hard
+error.
 
-`sample` and `intervene` never compose the two views themselves; they always go through
-`structural`.
+NaN-cascade semantics are part of the contract: a NaN parent propagates
+to the child; a NaN child with finite parents is recomputed to a finite
+value.
 
 ## 4. Deficit algebra — written once, backend-blind
 
-The generic `DGPMixin` cascade provides:
+The intervention semantics are shared by every backend (the private
+the topological cascade walk in the base class `badgers.core.dgp.base.DGP`):
 
 - `intervene(rows, nodes, values=None, *, rng=None)` — Pearl surgery on given rows: fix the
   nodes, recompute **all** descendants in topological order with fresh noise; intervened nodes
   stay pinned.
 - `sample(rng, n)` — draw a fresh dataset from the fitted model.
 
-Both start by calling the **`pick_parameters(rng)` hook** (default: `self`; the PyMC backend
-overrides it to pin one coherent posterior draw per cascade).
-
-Structure edits are **free functions** in `badgers.core.dgp.edits` — the DGP itself has *no*
-edit methods:
-
-| Function | Effect |
-|---|---|
-| `scale_edge` / `remove_edge` | edge reweighting with variance-budget calibration — no coefficient access needed |
-| `exogenize` | make a node a root; **intervention-only** semantics |
-| `set_form` | replace a node's functional form |
-| `add_edge_contribution` | ANM-scoped cheap edge addition |
-
-Edits return read-only views and never mutate the base DGP. Re-estimation after a structural
-modification is out of scope: build the modified SCM with the wrapped library's own API, fit
-it, and wrap it again with `GcmSCMDGP` / `PyMCSCMDGP`.
-
-Indicator derivation from the observation graph lives in the missingness generator
-(structure-layer helpers + generator-local selection/spread logic).
+Parameter uncertainty is resolved INSIDE each call (one coherent draw per
+cascade, chosen from the caller's rng) — there is no pinning hook in the
+protocol.
 
 ## Backend selection
 
@@ -92,10 +81,10 @@ Indicator derivation from the observation graph lives in the missingness generat
 - Unfitted DGPs are fitted lazily on the first `generate(X)`.
 
 ```python
-from badgers.core.dgp.backends import GcmSCMDGP
+from badgers.core.dgp.backends import GcmDGP
 from badgers.generators.tabular_data.missingness import CausalMissingnessGenerator
 
-dgp = GcmSCMDGP(make_gcm_scm(graph, column_mapping)).fit(X)   # fit ONCE, on clean X
+dgp = GcmDGP(make_gcm_scm(graph, column_mapping)).fit(X)   # fit ONCE, on clean X
 missingness = CausalMissingnessGenerator(random_generator=rng, dgp=dgp)
 drift = CausalDriftGenerator(random_generator=rng, dgp=dgp)   # share the same world
 ```
@@ -108,8 +97,6 @@ data.
 
 | Decision | Reason |
 |---|---|
-| One backend operation (`fit_node`) | Any SCM library can be adapted by implementing one method. |
-| `response` / `draw_noise` split | Lets badgers own the noise draw, so cascades stay reproducible and backend-independent. |
+| Whole-graph verbs (`fit`/`sample`/`intervene`) | Any SCM library can be adapted by wrapping it whole (ADR-008); the backend owns its own per-node machinery. |
 | Immutable, rngless DGP | No hidden state; a cascade is a pure function of `(dgp, rng, rows)`. |
-| Edits as free functions | Keeps the protocol minimal; edits are a *vocabulary*, not a responsibility of the model. |
 | No implicit default backend | Silent fallbacks make results irreproducible; an explicit `dgp=` is one line. |

@@ -69,7 +69,7 @@
 > realized by the existing test modules (no separate test tree); TC IDs group them per
 > SWR for traceability.
 
-### 3.1 Functional SWRs — Tabular generators (SWR-TAB-01…06)
+### 3.1 Functional SWRs — Tabular generators (SWR-TAB-01…08)
 
 | SWR (SWE1) | TC | Technique | Pass criterion | Automated in |
 |---|---|---|---|---|
@@ -79,6 +79,8 @@
 | [SWR-TAB-04](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab) | TC-SW-SWV-04 | Fault injection | Invalid inputs/params raise `TypeError`/`ValueError` before any transformation; no partial output | preprocessing tests, family tests |
 | [SWR-TAB-05](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab) | TC-SW-SWV-05 | Composition test | Two-generator `Pipeline` equals the concatenated individually-seeded runs | `tests/core/test_pipelines.py` |
 | [SWR-TAB-06](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab) | TC-SW-SWV-06 | Measurement (benchmark scaling run) | Doubling rows roughly doubles generation time | `python -m benchmarks run` (dev-time) — executed 2026-12-16, baselines saved |
+| [SWR-TAB-07](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab) | TC-SW-SWV-33 | Semantics + fault injection | `SymmetricLabelNoiseGenerator`: flips = configured share of target values to uniformly chosen other classes; feature columns unchanged; selector-restricted path honored; invalid `target_column`/`flip_rate` raise before transformation | `tests/generators/tabular_data/noise/test_label_noise.py` |
+| [SWR-TAB-08](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab) | TC-SW-SWV-34 | Semantics + fault injection | `ClassConditionalLabelNoiseGenerator`: per-class rates exact per class (via `ClassBernoulliSelector`); unlisted classes untouched; int keys work for float-encoded class columns; invalid params raise before transformation | `tests/generators/tabular_data/noise/test_label_noise.py` |
 
 ### 3.2 Functional SWRs — Causal generators (SWR-CAUS-01…03)
 
@@ -87,6 +89,10 @@
 | [SWR-CAUS-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | TC-SW-SWV-07 | Semantics tests (linear SCMs) | Descendant attributes of the corrupted source change; the source shows the configured defect; all shipped causal variants covered | `tests/generators/tabular_data/outliers/test_causal.py`, `tests/generators/tabular_data/noise/test_*causal*.py`, `tests/generators/tabular_data/drift/test_causal.py`, `tests/generators/tabular_data/causal/test_base.py` |
 | [SWR-CAUS-02](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | TC-SW-SWV-08 | Import-hygiene check | Importing `badgers.core.dgp` or a causal generator never pulls `pymc`/`pytensor`/`dowhy` into `sys.modules` | `tests/core/test_import_hygiene.py` |
 | [SWR-CAUS-03](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | TC-SW-SWV-09 | Documentation review + test | Docstrings state per-generator label semantics (selected rows vs recomputed descendants); tests demonstrate the boundary | causal family docstrings + `tests/generators/tabular_data/causal/test_base.py` |
+| [SWR-CAUS-04](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | TC-SW-SWV-35 | Whole-graph conformance tests | Per backend: `intervene` with distinct per-row pinned values recomputes descendants and leaves untouched rows bit-identical; `sample`/`intervene` reproducible with the same seed; the per-node verbs are absent from the protocol module | `tests/core/dgp/` conformance tests + `tests/core/test_import_hygiene.py` |
+| [SWR-CAUS-05](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | TC-SW-SWV-36 | Backend conformance (dowhy-gcm, conditional on extra) | `GcmDGP` fit/sample/intervene realize the whole-graph semantics on a reference gcm SCM (distribution-level checks); import hygiene green without the extra. *pgmpy conformance test dropped with the backend (2026-12-22); cross-backend equivalence is pinned by `tests/benchmarks/test_causal_backends.py`.* | `tests/core/test_gcm.py` (skipped without extra) |
+| [SWR-CAUS-06](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | TC-SW-SWV-37 | Semantics tests (selector-driven missingness) | MCAR/MAR/MNAR reproducible as selector configurations with documented semantics; label tests pass | `tests/generators/tabular_data/missingness/` |
+| [SWR-CAUS-07](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | TC-SW-SWV-38 | Decision-record review + tests | Decision recorded (SYS1 Q3); the resulting generator set is tested per the outcome | decision record + `tests/generators/tabular_data/` |
 
 ### 3.3 Functional SWRs — Selector contract (SWR-SEL-01…04)
 
@@ -116,7 +122,7 @@
 | [SWR-IF-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) | TC-SW-SWV-19 | Conformance test | Container-agnostic input (DataFrame/Series/ndarray/list) → `np.ndarray` out; column names/index/dtypes not preserved (documented) | `tests/generators/tabular_data/test_preprocessing.py` |
 | [SWR-IF-02](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) | TC-SW-SWV-20 | Conformance test | `selector(X, targets) -> {variable: mask or score}` respected by all consumers | `tests/core/test_selectors.py` |
 | [SWR-IF-03](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) | TC-SW-SWV-21 | Conformance test | `Sampler.sample(rng, X, columns, n) -> (n, len(columns))` values | `tests/core/test_sampling.py` |
-| [SWR-IF-04](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) | TC-SW-SWV-22 | Conformance test | `fit_node` / `response` / `draw_noise` via injected backend; generators never import backends | `tests/core/test_dgp.py`, `tests/core/test_import_hygiene.py` |
+| [SWR-IF-04](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) | TC-SW-SWV-22 | Conformance test | `fit` / `sample` / `intervene` semantics via injected backend; per-node verbs absent from the protocol; generators never import backends | `tests/core/test_dgp_whole_graph.py`, `tests/core/test_import_hygiene.py` |
 | [SWR-IF-05](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) | TC-SW-SWV-23 | Conformance test | Per-family label getters return family-documented row-reference semantics | family tests |
 | [SWR-IF-06](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) | TC-SW-SWV-24 | Conformance test (dev-time) | Benchmark modules auto-register and time generator calls | `tests/benchmarks/test_registry.py`, `tests/benchmarks/test_runner.py` |
 | [SWR-NFR-PERF-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#5-non-functional-software-requirements) | TC-SW-SWV-25 | Measurement (benchmark compare) | No regression beyond 20 % time / 30 % memory against stored baselines | `python -m benchmarks compare` (dev-time) — executed 2026-12-16, 0 regressions vs `v0.1.1` baseline |
@@ -153,6 +159,8 @@
 | SWR-NFR-MOD-01/02 | TC-SW-SWV-29/30 | v0.1.1 | Passed | TR-TC-SW-SWV-29/30-20261216 | none |
 | SWR-NFR-IOP-01 | TC-SW-SWV-31 | v0.1.1 | Passed (process measure: changelog discipline) | TR-TC-SW-SWV-31-20261216 | none |
 | SWR-NFR-PORT-01 | TC-SW-SWV-32 | v0.1.1 | Passed (tox matrix green) | TR-TC-SW-SWV-32-20261216 | none |
+| SWR-TAB-07 | TC-SW-SWV-33 | Pending (v0.2 scope) | Pending — new label-noise generator, verification in the v0.2 cycle | — | none |
+| SWR-TAB-08 | TC-SW-SWV-34 | Pending (v0.2 scope) | Pending — new label-noise generator, verification in the v0.2 cycle | — | none |
 
 **Summary for release `v0.1.1`** (date 2026-12-16):
 - Verified SWRs: **32 of 32 — Must: 18 of 18 passed; Should: 14 of 14 passed**

@@ -50,8 +50,8 @@ badgers/ (repo root)        # existing repository — do not restructure it
 │   ├── core/               # SWC-CORE-BASE (base, pipeline, decorators, utils, causal_graph)
 │   │   ├── selectors/      # SWC-CORE-SEL (base, value_free, value_driven)
 │   │   ├── sampling.py     # SWC-CORE-SMP (contract, strategies, factories)
-│   │   └── dgp/            # SWC-CORE-DGP (protocol, base, edits, views)
-│   │       └── backends/   # SWC-DGP-BE (gcm_scm, pymc_scm — lazy imports)
+│   │   └── dgp/            # SWC-CORE-DGP (single base class DGP in base.py)
+│   │       └── backends/   # SWC-DGP-BE (gcm, pymc — lazy imports)
 │   └── generators/         # SWC-GEN-TAB (tabular_data) + SWC-GEN-MOD (time_series, graph, text, stubs)
 ├── benchmarks/             # SWC-BENCH (registry, runner, cli, comparator, models) — not shipped
 ├── tests/                  # Mirrors the package layout (QA §2.1; SWE4 column in §2)
@@ -92,7 +92,7 @@ badgers/ (repo root)        # existing repository — do not restructure it
 | `SWC-CORE-BASE.generator` | `GeneratorMixin` (`base.py`): the one-call contract; family classes compose it and implement `generate()` | Contract enforcement: `generate(X, **params)` signature, `random_generator` constructor injection (no global RNG) | `tests/core/test_generator_contract.py` |
 | `SWC-CORE-BASE.pipeline` | `Pipeline` (`pipeline.py`): sequential chaining of generators across modalities | Output of one generator (ndarray) feeds the next; shared label state per family | `tests/core/test_pipelines.py` |
 | `SWC-CORE-BASE.decorators` | `preprocess_inputs` per modality (`decorators/`): input validation and type conversion | Container-agnostic input → 2D `np.ndarray`: list/Series reshape, read-only copy, >2D rejection, family-specific extras (e.g. class column for tabular) — fail-fast before the generator body ([SWR-NFR-REL-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#5-non-functional-software-requirements)) | `tests/generators/tabular_data/test_preprocessing.py`, `tests/generators/time_series/test_preprocessing.py` |
-| `SWC-CORE-BASE.utils` | RNG and probability helpers (`utils.py`), DAG helpers (`causal_graph.py`) | `random_sign` (batched), `random_spherical_coordinates` (axis-parameterized batch form), probability normalization | `tests/core/test_utils.py`, `tests/core/test_algebra.py`, `tests/core/test_causal_graph.py` |
+| `SWC-CORE-BASE.utils` | RNG and probability helpers (`utils.py`), DAG helpers (`causal_graph.py`) | `random_sign` (batched), `random_spherical_coordinates` (axis-parameterized batch form), probability normalization | `tests/core/test_utils.py`, `tests/core/test_cascade.py`, `tests/core/test_causal_graph.py` |
 
 ### 2.2 SWC-CORE-SEL — Selectors
 
@@ -159,17 +159,16 @@ badgers/ (repo root)        # existing repository — do not restructure it
 | **Status** | Implemented |
 
 **Interfaces (input/output):**
-- Input: SCM definition (causal graph + node equations), node edits, from the generator; `fit_node`/`response`/`draw_noise` calls delegated to the backend
+- Input: SCM definition (causal graph + node equations), node edits, from the generator; whole-graph `fit`/`sample`/`intervene` delegated to the backend
 - Output: simulated / intervened data to the generator
 
 **Internal structure (units):**
 
 | Unit ID | Responsibility | Key logic / algorithm | Unit verification (SWE4) |
 |---|---|---|---|
-| `SWC-CORE-DGP.protocol` | The backend-blind contract: `fit_node`, `response`, `draw_noise` (`protocol.py`) | Protocol class; backends injected, never imported by generators | `tests/core/test_dgp.py` |
-| `SWC-CORE-DGP.mixin` | `DGPMixin` (`base.py`): sample / intervene / structural generation used by `CausalGenerator` | Pearl-style surgery: pin corrupted values at a parent node, recompute descendant nodes topologically; lazy fitting of the original SCM before any mutation | `tests/core/test_dgp.py` |
-| `SWC-CORE-DGP.edits` | Free-function structure edits (`edits.py`): add/remove/replace nodes and edges on an SCM definition | Pure functions returning edited structures (no in-place mutation of user graphs) | `tests/core/test_dgp_edits.py` |
-| `SWC-CORE-DGP.views` | Read-only structural views (`views.py`): node/edge inspection without exposing mutability | View wrappers over the graph | `tests/core/test_dgp.py` |
+| `SWC-CORE-DGP.protocol` | The backend-blind whole-graph contract: `fit`, `sample`, `intervene` (`base.py`) | Protocol class; backends injected, never imported by generators | `tests/core/test_dgp_whole_graph.py` |
+| `SWC-CORE-DGP.cascade` | One base class `DGP` (`base.py`): `sample` / `intervene` implemented as a topological cascade walk over backend hooks, used by `CausalGenerator` | Pearl-style surgery: pin corrupted values at a node, recompute descendant nodes topologically with fresh noise; lazy fitting of the original SCM before any mutation | `tests/core/test_cascade.py`, `tests/core/test_dgp_whole_graph.py` |
+| `SWC-CORE-DGP.cascade` | The cascade walk lives inside the base class (`base.py`): sample / intervene shared by every backend | Pearl-style surgery: pin corrupted values at a node, recompute descendants topologically with fresh noise; no structure-edit vocabulary | `tests/core/test_cascade.py` |
 
 ### 2.5 SWC-CORE-BASE / SWC-CORE-SEL / SWC-CORE-SMP / SWC-CORE-DGP shared note
 
@@ -184,7 +183,7 @@ RNG ([NFR-REPRO-01](../SYS2/SYS2-REQUIREMENTS.md#4-non-functional-requirements))
 | **ID** | `SWC-DGP-BE` (SWE2 §6); realizes [SYE-DGP-BE](../SYS3/SYS3-ARCHITECTURE.md#55-dgp-backends) |
 | **Type** | Software (Python package `badgers/core/dgp/backends`, optional extras) |
 | **Platform** | CPython 3.11–3.14, in-process |
-| **Language / toolchain** | Python; DoWhy/gcm (`GcmSCMDGP`), PyMC (`PyMCSCMDGP`) — lazy imports |
+| **Language / toolchain** | Python; DoWhy/gcm (`GcmDGP`), PyMC (`PymcDGP`) — lazy imports |
 | **Dependencies** | `badgers.core.dgp` (contract); `dowhy` / `pymc` extras |
 | **Implemented SW requirements** | [SWR-CAUS-02](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus), [SWR-IF-04](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) (provider side) |
 | **Responsible** | badgers project team |
@@ -198,8 +197,8 @@ RNG ([NFR-REPRO-01](../SYS2/SYS2-REQUIREMENTS.md#4-non-functional-requirements))
 
 | Unit ID | Responsibility | Key logic / algorithm | Unit verification (SWE4) |
 |---|---|---|---|
-| `SWC-DGP-BE.gcm` | `GcmSCMDGP` (`gcm_scm.py`): SCM via DoWhy graphical causal models | Fits nodes on the original data; `response(node)` evaluates the fitted equation; interventions on pinned nodes | `tests/core/test_gcm_scm.py` |
-| `SWC-DGP-BE.pymc` | `PyMCSCMDGP` (`pymc_scm.py`): SCM via PyMC Bayesian modelling | Same contract over PyMC priors/draws | `tests/core/test_pymc_scm.py` |
+| `SWC-DGP-BE.gcm` | `GcmDGP` (`gcm.py`): SCM via DoWhy graphical causal models | Fits nodes on the original data; `response(node)` evaluates the fitted equation; interventions on pinned nodes | `tests/core/test_gcm.py` |
+| `SWC-DGP-BE.pymc` | `PymcDGP` (`pymc.py`): SCM via PyMC Bayesian modelling | Same contract over PyMC priors/draws | `tests/core/test_pymc.py` |
 | `SWC-DGP-BE.lazy` | Lazy-import gate (`backends/__init__.py`): missing extras raise a clear ImportError only when a backend is instantiated | The base install must work without `pymc`/`dowhy` ([ADR-007](../SYS3/ADR/ADR-007_import_contracts.md)) | `tests/core/test_import_hygiene.py` |
 
 ### 2.7 SWC-GEN-TAB — Tabular generators
@@ -211,7 +210,7 @@ RNG ([NFR-REPRO-01](../SYS2/SYS2-REQUIREMENTS.md#4-non-functional-requirements))
 | **Platform** | CPython 3.11–3.14, in-process |
 | **Language / toolchain** | Python; NumPy 2.x (vectorized), pandas, scipy (frozen distributions) |
 | **Dependencies** | Core contracts only (§2.1–§2.4); backends arrive by injection |
-| **Implemented SW requirements** | [SWR-TAB-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab)…[SWR-TAB-04](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab), [SWR-TAB-06](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab), [SWR-CAUS-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus), [SWR-GT-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#34-deficit-label-reporting-swf-gt), [SWR-GT-02](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#34-deficit-label-reporting-swf-gt), [SWR-GT-04](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#34-deficit-label-reporting-swf-gt), [SWR-IF-05](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) |
+| **Implemented SW requirements** | [SWR-TAB-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab)…[SWR-TAB-04](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab), [SWR-TAB-06](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab)…[SWR-TAB-08](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#31-one-call-tabular-deficit-generators-swf-tab), [SWR-CAUS-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus), [SWR-GT-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#34-deficit-label-reporting-swf-gt), [SWR-GT-02](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#34-deficit-label-reporting-swf-gt), [SWR-GT-04](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#34-deficit-label-reporting-swf-gt), [SWR-IF-05](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#4-software-interface-requirements) |
 | **Responsible** | badgers project team |
 | **Status** | Implemented |
 
@@ -226,7 +225,7 @@ RNG ([NFR-REPRO-01](../SYS2/SYS2-REQUIREMENTS.md#4-non-functional-requirements))
 | `SWC-GEN-TAB.selection` | Shared outlier machinery (`outliers/_selection.py`): seeds + per-group cell replacement | `select_and_seed` (selector → seed rows/targets), `iter_selection_groups` (distinct selection patterns sampled as one group) | `tests/generators/tabular_data/outliers/test_outliers.py` |
 | `SWC-GEN-TAB.outliers` | Outlier families (`outliers/`): synthesis (append OOD rows), instance sampling (perturb in place), causal propagation | Appended rows = copies of selected seed rows with sampler-injected cells; labels = appended rows | `tests/generators/tabular_data/outliers/test_outliers.py`, `tests/generators/tabular_data/outliers/test_causal.py` |
 | `SWC-GEN-TAB.missingness` | Missingness (MCAR/MAR/MNAR): deletes selected cells/rows | Selector-driven deletion; MNAR via value-driven selectors; labels = affected row mask | `tests/generators/tabular_data/missingness/test_missingness.py` |
-| `SWC-GEN-TAB.noise` | Additive noise (direct + causal) | Frozen scipy distribution `rvs` added to selected cells | `tests/generators/tabular_data/noise/test_noise.py`, `tests/generators/tabular_data/noise/test_additive.py` |
+| `SWC-GEN-TAB.noise` | Additive noise (direct + causal), and label noise (supervised-target corruption) | Frozen scipy distribution `rvs` added to selected cells; label noise: `SymmetricLabelNoiseGenerator` (row selection via the selector contract, default `BernoulliSelector` over the target column, `flip_rate`) and `ClassConditionalLabelNoiseGenerator` (per-class rates via the `ClassBernoulliSelector` preset over the target column, resolved SYS1 [Q10](../SYS1/SYS1-DOMAIN.md#9-open-questions)), each replacing the target value with a uniformly chosen other class value | `tests/generators/tabular_data/noise/test_noise.py`, `tests/generators/tabular_data/noise/test_additive.py`, `tests/generators/tabular_data/noise/test_label_noise.py` |
 | `SWC-GEN-TAB.drift` | Drift (direct + causal): value shift over selected columns | Shift parameter per column; labels = shifted rows | `tests/generators/tabular_data/drift/test_drift.py` |
 | `SWC-GEN-TAB.imbalance` | Imbalance + multiplicity (sub-sampling consumers) | Selector selects rows to DROP (output smaller than input) | `tests/generators/tabular_data/imbalance/test_imbalance.py` |
 | `SWC-GEN-TAB.causal_base` | `CausalGenerator` shared base (`causal/_base.py`): DGP surgery plumbing for causal family variants | Lazy SCM fit on original data, `selector` owns intervention targets, descendant recomputation | `tests/generators/tabular_data/causal/test_base.py` |

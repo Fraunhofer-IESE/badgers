@@ -76,7 +76,7 @@ matrix (3.11–3.14 × 3 OS) provides the cross-version evidence.
 | TC-CORE-BASE-UNIT-01 | TP-CORE-BASE-UNIT | `SWC-CORE-BASE.generator` | Unit test | One-call contract: `generate(X, **params) -> Xt`; constructor injection of `random_generator` required | Nominal call returns `np.ndarray`; missing RNG raises | `tests/core/test_generator_contract.py` |
 | TC-CORE-BASE-UNIT-02 | TP-CORE-BASE-UNIT | `SWC-CORE-BASE.pipeline` | Unit test | Sequential chaining across modalities | Chained output equals manual two-step composition | `tests/core/test_pipelines.py` |
 | TC-CORE-BASE-UNIT-03 | TP-CORE-BASE-UNIT | `SWC-CORE-BASE.decorators` | Unit test | Input validation and conversion (list/Series/DataFrame/ndarray → 2D `np.ndarray`; >2D rejected; read-only copied) | Converted output for valid inputs; clear `ValueError` for invalid ones | `tests/generators/tabular_data/test_preprocessing.py`, `tests/generators/time_series/test_preprocessing.py` |
-| TC-CORE-BASE-UNIT-04 | TP-CORE-BASE-UNIT | `SWC-CORE-BASE.utils` | Unit test | RNG helpers (batched `random_sign`, `random_spherical_coordinates`), probability normalization, DAG helpers | Deterministic given the seed; batch equals per-row loop; normalized vectors sum to 1 | `tests/core/test_utils.py`, `tests/core/test_algebra.py`, `tests/core/test_causal_graph.py` |
+| TC-CORE-BASE-UNIT-04 | TP-CORE-BASE-UNIT | `SWC-CORE-BASE.utils` | Unit test | RNG helpers (batched `random_sign`, `random_spherical_coordinates`), probability normalization, DAG helpers | Deterministic given the seed; batch equals per-row loop; normalized vectors sum to 1 | `tests/core/test_utils.py`, `tests/core/test_cascade.py`, `tests/core/test_causal_graph.py` |
 
 ### 3.2 TP-CORE-SEL-UNIT — `SWC-CORE-SEL`
 
@@ -84,7 +84,7 @@ matrix (3.11–3.14 × 3 OS) provides the cross-version evidence.
 |---|---|---|---|---|---|---|
 | TC-CORE-SEL-UNIT-01 | TP-CORE-SEL-UNIT | `SWC-CORE-SEL.contract` | Unit test | Selector protocol: spec domain [0, 1]; decisions vs probabilities; two-RNG cooperation; `get_selected_fields` / `resolve_class_column` | Spec realization rule `rng.random(n) < spec`; helpers return declared targets only | `tests/core/test_selectors.py` |
 | TC-CORE-SEL-UNIT-02 | TP-CORE-SEL-UNIT | `SWC-CORE-SEL.value_free` | Unit test | Value-blind presets (Always, Bernoulli, ExactCount) — never read `X` | Counts exact for ExactCount; always/never for boundary probabilities | `tests/core/test_selectors.py` |
-| TC-CORE-SEL-UNIT-03 | TP-CORE-SEL-UNIT | `SWC-CORE-SEL.value_driven` | Unit test | Value-driven presets (TopQuantile, Class, ClassCount, Proportional) read declared columns | Selection matches computed thresholds on `X`; class column resolved correctly | `tests/core/test_selectors.py` |
+| TC-CORE-SEL-UNIT-03 | TP-CORE-SEL-UNIT | `SWC-CORE-SEL.value_driven` | Unit test | Value-driven presets (TopQuantile, Class, ClassCount, ClassBernoulli, Proportional) read declared columns | Selection matches computed thresholds on `X`; class column resolved correctly; ClassBernoulli realizes per-class i.i.d. rates (not share-of-total) | `tests/core/test_selectors.py` |
 
 ### 3.3 TP-CORE-SMP-UNIT — `SWC-CORE-SMP`
 
@@ -99,17 +99,17 @@ matrix (3.11–3.14 × 3 OS) provides the cross-version evidence.
 
 | TC | TP | Unit (SWE3 §2) | Measure | Objective | Pass criterion | Location |
 |---|---|---|---|---|---|---|
-| TC-CORE-DGP-UNIT-01 | TP-CORE-DGP-UNIT | `SWC-CORE-DGP.protocol` | Unit test | Backend-blind contract: `fit_node` / `response` / `draw_noise` callable through the protocol, no backend import | Protocol calls delegate to the injected backend object | `tests/core/test_dgp.py` |
-| TC-CORE-DGP-UNIT-02 | TP-CORE-DGP-UNIT | `SWC-CORE-DGP.mixin` | Unit test | `DGPMixin` Pearl-style surgery: pin parent values, recompute descendants topologically, lazy fit before mutation | Descendants re-simulated from pinned values; original data untouched before intervention | `tests/core/test_dgp.py` |
-| TC-CORE-DGP-UNIT-03 | TP-CORE-DGP-UNIT | `SWC-CORE-DGP.edits` | Unit test | Structure edits are pure functions | Edited copy returned; user graph unchanged | `tests/core/test_dgp_edits.py` |
-| TC-CORE-DGP-UNIT-04 | TP-CORE-DGP-UNIT | `SWC-CORE-DGP.views` | Unit test | Read-only views do not expose mutation | Mutating a view fails or has no effect on the structure | `tests/core/test_dgp.py` |
+| TC-CORE-DGP-UNIT-01 | TP-CORE-DGP-UNIT | `SWC-CORE-DGP.protocol` | Unit test | Backend-blind whole-graph contract: `fit` / `sample` / `intervene` callable through the protocol, no backend import, per-node verbs absent | Protocol calls delegate to the injected backend object | `tests/core/test_dgp_whole_graph.py` |
+| TC-CORE-DGP-UNIT-02 | TP-CORE-DGP-UNIT | `SWC-CORE-DGP.cascade` | Unit test | Whole-graph Pearl-style surgery: pin node values, recompute descendants topologically with fresh noise, lazy fit before mutation | Descendants re-simulated from pinned values; original data untouched before intervention | `tests/core/test_cascade.py`, `tests/core/test_dgp_whole_graph.py` |
+| TC-CORE-DGP-UNIT-03 | TP-CORE-DGP-UNIT | `SWC-CORE-DGP.cascade` | Unit test | Intervention semantics on the private cascade helpers: pin values, recompute descendants, untouched rows/cells untouched | Descendants re-simulated from pinned values; original data untouched | `tests/core/test_cascade.py` |
+| TC-CORE-DGP-UNIT-04 | TP-CORE-DGP-UNIT | `SWC-DGP-BE` | Unit test | Whole-graph conformance of the shipped backends (sample/intervene semantics, reproducibility, per-node verbs absent) | Same seed reproduces the same output; untouched rows/cells bit-identical | `tests/core/test_dgp_whole_graph.py` |
 
 ### 3.5 TP-DGP-BE-UNIT — `SWC-DGP-BE`
 
 | TC | TP | Unit (SWE3 §2) | Measure | Objective | Pass criterion | Location |
 |---|---|---|---|---|---|---|
-| TC-DGP-BE-UNIT-01 | TP-DGP-BE-UNIT | `SWC-DGP-BE.gcm` | Unit test | `GcmSCMDGP` implements the protocol over DoWhy/gcm (skipped when extra missing) | Fitted-node responses reproduce node equations on linear test SCMs | `tests/core/test_gcm_scm.py` |
-| TC-DGP-BE-UNIT-02 | TP-DGP-BE-UNIT | `SWC-DGP-BE.pymc` | Unit test | `PyMCSCMDGP` implements the protocol over PyMC (skipped when extra missing) | Same linear-SCM checks as GCM backend | `tests/core/test_pymc_scm.py` |
+| TC-DGP-BE-UNIT-01 | TP-DGP-BE-UNIT | `SWC-DGP-BE.gcm` | Unit test | `GcmDGP` implements the protocol over DoWhy/gcm (skipped when extra missing) | Fitted-node responses reproduce node equations on linear test SCMs | `tests/core/test_gcm.py` |
+| TC-DGP-BE-UNIT-02 | TP-DGP-BE-UNIT | `SWC-DGP-BE.pymc` | Unit test | `PymcDGP` implements the protocol over PyMC (skipped when extra missing) | Same linear-SCM checks as GCM backend | `tests/core/test_pymc.py` |
 | TC-DGP-BE-UNIT-03 | TP-DGP-BE-UNIT | `SWC-DGP-BE.lazy` | Unit test | Lazy-import gate: base install works without extras; instantiation without extras raises a clear ImportError | No import of `pymc`/`dowhy` at package import; clear error message | `tests/core/test_import_hygiene.py` |
 
 ### 3.6 TP-GEN-TAB-UNIT — `SWC-GEN-TAB`
@@ -123,6 +123,7 @@ matrix (3.11–3.14 × 3 OS) provides the cross-version evidence.
 | TC-GEN-TAB-UNIT-05 | TP-GEN-TAB-UNIT | `SWC-GEN-TAB.drift` | Unit test | Drift, direct + causal | Shifted values follow the shift parameter; labels = shifted rows | `tests/generators/tabular_data/drift/test_drift.py`, `tests/generators/tabular_data/drift/test_causal.py` |
 | TC-GEN-TAB-UNIT-06 | TP-GEN-TAB-UNIT | `SWC-GEN-TAB.imbalance` | Unit test | Imbalance + multiplicity (sub-sampling consumers) | Output rows = input minus dropped selected rows | `tests/generators/tabular_data/imbalance/test_imbalance.py` |
 | TC-GEN-TAB-UNIT-07 | TP-GEN-TAB-UNIT | `SWC-GEN-TAB.causal_base` | Unit test | `CausalGenerator` base: lazy fit, selector owns intervention targets, descendant recomputation | Non-causal path unaffected; causal labels set per family | `tests/generators/tabular_data/causal/test_base.py` |
+| TC-GEN-TAB-UNIT-08 | TP-GEN-TAB-UNIT | `SWC-GEN-TAB.noise` | Unit test | Label-noise generators (`SymmetricLabelNoiseGenerator`, `ClassConditionalLabelNoiseGenerator`): symmetric + class-conditional target-column flips | Flipped target values always change class (uniform destination over other classes); feature columns unchanged; per-class rates exact per class; unlisted classes untouched; invalid `target_column`/`flip_rate(s)` raise; flipped rows reported via the noise label getter; same seed → identical output | `tests/generators/tabular_data/noise/test_label_noise.py` |
 
 ### 3.7 TP-GEN-MOD-UNIT — `SWC-GEN-MOD`
 
@@ -184,9 +185,9 @@ def test_selector_realization_rule():
 | `SWC-CORE-SMP.ood` | Passed | Approved | Pass | — | Verified |
 | `SWC-CORE-SMP.factories` | Passed | Approved | Pass | — | Verified |
 | `SWC-CORE-DGP.protocol` | Passed | Approved | Pass | — | Verified |
-| `SWC-CORE-DGP.mixin` | Passed | Approved | Pass | — | Verified |
-| `SWC-CORE-DGP.edits` | Passed | Approved | Pass | — | Verified |
-| `SWC-CORE-DGP.views` | Passed | Approved | Pass | — | Verified |
+| `SWC-CORE-DGP.cascade` | Passed | Approved | Pass | — | Verified |
+| `SWC-CORE-DGP.cascade` | Passed | Approved | Pass | — | Verified |
+| `SWC-DGP-BE` | Passed | Approved | Pass | — | Verified |
 | `SWC-DGP-BE.gcm` | Passed | Approved | Pass (skip without extra) | — | Verified* |
 | `SWC-DGP-BE.pymc` | Passed | Approved | Pass (skip without extra) | — | Verified* |
 | `SWC-DGP-BE.lazy` | Passed | Approved | Pass | — | Verified |

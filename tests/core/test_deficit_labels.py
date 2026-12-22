@@ -35,6 +35,20 @@ def test_get_deficit_labels__noise_family():
     assert labels.dtype == bool and labels.shape == (20,)
 
 
+def test_get_deficit_labels__label_noise_reports_through_noise_family():
+    """Label-noise rows are reported through the noise family's getter."""
+    from badgers.generators.tabular_data.noise import SymmetricLabelNoiseGenerator
+
+    gen = SymmetricLabelNoiseGenerator(random_generator=default_rng(0))
+    X = np.zeros((20, 3))
+    X[:, 2] = np.repeat(np.arange(5).astype(float), 4)
+    Xt = gen.generate(X.copy(), target_column=2, flip_rate=1.0)
+    labels = gen.get_deficit_labels()
+    np.testing.assert_array_equal(labels, gen.get_noise_labels())
+    np.testing.assert_array_equal(labels, X[:, 2] != Xt[:, 2])
+    assert labels.dtype == bool and labels.shape == (20,)
+
+
 def test_get_deficit_labels__drift_family():
     gen = RandomShiftGenerator(random_generator=default_rng(0))
     X = np.zeros((15, 2))

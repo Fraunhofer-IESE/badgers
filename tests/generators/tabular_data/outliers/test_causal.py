@@ -4,7 +4,7 @@ import networkx as nx
 import numpy as np
 import pytest
 
-from badgers.core.dgp.backends.gcm_scm import GcmSCMDGP
+from badgers.core.dgp.backends.gcm import GcmDGP
 from badgers.core.sampling import (
     IndependentHistogramSampler,
     JointHistogramSampler,
@@ -63,23 +63,23 @@ def _generate_linear_data(graph, n_samples, rng, coefficients=None,
 
 
 def _world(graph, X, column_mapping=None):
-    """Build a fitted ``GcmSCMDGP`` world for a test graph (linear ANM SCM
+    """Build a fitted ``GcmDGP`` world for a test graph (linear ANM SCM
     via the shared conftest helper)."""
     pytest.importorskip("dowhy.gcm")
     from tests.conftest import make_gcm_scm
 
     if column_mapping is None:
         column_mapping = {n: i for i, n in enumerate(sorted(graph.nodes))}
-    return GcmSCMDGP(make_gcm_scm(graph), column_mapping).fit(X)
+    return GcmDGP(make_gcm_scm(graph), column_mapping).fit(X)
 
 
 def _dgp_shell(graph, column_mapping=None):
-    """An UNFITTED ``GcmSCMDGP`` over a bare graph carrier: validation-error
+    """An UNFITTED ``GcmDGP`` over a bare graph carrier: validation-error
     tests never fit it, so no mechanisms are needed. An explicitly given
-    column_mapping is attached AFTER construction (GcmSCMDGP validates a
+    column_mapping is attached AFTER construction (GcmDGP validates a
     mapping it is handed, which would preempt the generator-level mapping
     validation these tests pin)."""
-    dgp = GcmSCMDGP(SimpleNamespace(graph=graph))
+    dgp = GcmDGP(SimpleNamespace(graph=graph))
     if column_mapping is not None:
         dgp.column_mapping = column_mapping
     return dgp
@@ -435,7 +435,7 @@ def test_generate__per_cell_pinning_partial_selection(rng):
     only_x = 101
     assert abs(Xt[only_x, 0] - X[:, 0].mean()) > 3.0 * stds[0]
     pred_y = float(
-        generator.dgp.response("Y", Xt[only_x:only_x + 1, [0]])[0])
+        generator.dgp._response("Y", Xt[only_x:only_x + 1, [0]])[0])
     assert abs(Xt[only_x, 1] - pred_y) < 0.5
     assert abs(Xt[only_x, 1] - X[:, 1].mean()) < 3.0 * stds[1]
 

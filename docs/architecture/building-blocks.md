@@ -17,11 +17,9 @@ badgers/
 │   ├── decorators/                # preprocess_inputs for tabular and time-series inputs
 │   ├── selectors/                 # WHICH rows get a deficit (value-free / value-driven presets)
 │   └── dgp/                       # HOW a causal model propagates a deficit
-│       ├── protocol.py            # DGP protocol: fit_node / response / draw_noise
-│       ├── base.py                # DGPMixin — generic sample / intervene / structural
-│       ├── views.py               # read-only structural views
-│       ├── edits.py               # structure edits as free functions
-│       └── backends/              # GcmSCMDGP, PyMCSCMDGP (lazy imports)
+│       ├── base.py                # ONE base class DGP: fit / sample / intervene
+│       │                          #   (whole graph; the cascade walk is built in)
+│       └── backends/              # GcmDGP, PymcDGP (lazy imports)
 │
 └── generators/                    # concrete deficits, grouped by modality
     ├── tabular_data/
@@ -46,8 +44,8 @@ Dependencies point **downward only**. A block may use the blocks below it and no
 ```mermaid
 flowchart TD
     gen["badgers.generators<br/>concrete deficits"]
-    backends["badgers.core.dgp.backends<br/>GcmSCMDGP · PyMCSCMDGP"]
-    dgp["badgers.core.dgp<br/>DGP protocol · DGPMixin · edits"]
+    backends["badgers.core.dgp.backends<br/>GcmDGP · PymcDGP"]
+    dgp["badgers.core.dgp<br/>DGP protocol (backends injected)"]
     sel["badgers.core.selectors<br/>which rows"]
     utils["badgers.core.utils · base · causal_graph<br/>foundation"]
 
@@ -75,7 +73,7 @@ of them, not a reimplementation.
 | `GeneratorMixin.generate(X, **params) -> Xt` | `badgers.core.base` | What does a generator look like? |
 | `Selector = Callable[[X, targets], dict[int, spec]]` | `badgers.core.selectors` | *Which* rows get the deficit? |
 | `Sampler.sample(rng, X, columns, n)` | `badgers.core.sampling` | *What values* replace them? |
-| `DGP.fit_node / response / draw_noise` | `badgers.core.dgp` | How does a causal model *propagate* it? |
+| `DGP.fit / sample / intervene` | `badgers.core.dgp` | How does a causal model *propagate* it? |
 
 ### `GeneratorMixin`
 

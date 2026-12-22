@@ -49,6 +49,7 @@ positions).
 """
 from .base import Selector, get_selected_fields, resolve_class_column
 from .value_driven import (
+    ClassBernoulliSelector,
     ClassCountSelector,
     ClassSelector,
     ProportionalSelector,
@@ -67,5 +68,6 @@ __all__ = [
     "TopQuantileSelector",
     "ClassSelector",
     "ClassCountSelector",
+    "ClassBernoulliSelector",
     "ProportionalSelector",
 ]

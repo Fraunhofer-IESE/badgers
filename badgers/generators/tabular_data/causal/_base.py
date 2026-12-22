@@ -70,7 +70,7 @@ class CausalGenerator(GeneratorMixin):
         column_mapping. There is no graph-only configuration and no
         implicit default backend: if ``dgp`` is None, ``generate()``
         raises (build one with e.g.
-        ``GcmSCMDGP(make_gcm_scm(graph, column_mapping))``).
+        ``GcmDGP(make_gcm_scm(graph, column_mapping))``).
 
     Notes
     -----
@@ -88,7 +88,7 @@ class CausalGenerator(GeneratorMixin):
         columns, trigger complete-case filtering). Fit the DGP ONCE on
         the clean entry data and share the fitted instance::
 
-            dgp = GcmSCMDGP(make_gcm_scm(graph, column_mapping)).fit(X)  # fit on clean X
+            dgp = GcmDGP(make_gcm_scm(graph, column_mapping)).fit(X)  # fit on clean X
 
             missingness = CausalMissingnessGenerator(random_generator=..., dgp=dgp)
             Xm = missingness.generate(X, ...)
@@ -165,13 +165,13 @@ class CausalGenerator(GeneratorMixin):
 
         There is NO implicit default backend: if no DGP was given,
         ``generate()`` fails. Build the world explicitly, e.g.
-        ``dgp = GcmSCMDGP(make_gcm_scm(graph, column_mapping)).fit(X)``.
+        ``dgp = GcmDGP(make_gcm_scm(graph, column_mapping)).fit(X)``.
         """
         if self.dgp is None:
             raise RuntimeError(
                 "This generator needs a DGP: pass a dgp=... to the "
                 "constructor, or use use_dgp(dgp), before generate(). "
-                "Build one with e.g. dgp = GcmSCMDGP(make_gcm_scm("
+                "Build one with e.g. dgp = GcmDGP(make_gcm_scm("
                 "graph, column_mapping)).fit(X)."
             )
         elif not self.dgp.is_fitted():

@@ -39,6 +39,14 @@ modified, dropped or appended, per the family's convention). This is the committ
 the next minor release: every tabular family must be present, statistically correct as
 documented, and verified.
 
+The noise family covers both feature noise and **label noise** (corruption of the
+supervised target column, which lives inside `X` as a dedicated column position): the
+label-noise generators implement the two canonical noisy-labels models — symmetric label
+noise (one global flip rate) and class-conditional label noise (per-class flip rates) —
+see [SHN-010](../SYS1/SYS1-DOMAIN.md#51-user-roles-and-stakeholder-needs-shn) and
+FR-TAB-07/08 below. The flipped rows are reported through the noise family's label
+convention; a full per-class transition matrix is deferred (SYS1 [Q9](../SYS1/SYS1-DOMAIN.md#9-open-questions)).
+
 ### SYF-CAUS — Causal (DGP-based) tabular generators
 
 For tabular data, badgers additionally provides causal generators that work on a causal
@@ -188,6 +196,8 @@ covered by the NFRs in §4, not by features.
 | FR-TAB-04 | The system **shall** reject inputs of the wrong modality or invalid parameters with a clear `TypeError`/`ValueError` and produce no partial output. | [SHN-007](../SYS1/SYS1-DOMAIN.md#51-user-roles-and-stakeholder-needs-shn), [HAZ-EXP-01](../SYS1/SYS1-DOMAIN.md#12-hazards-haz) | Must | Invalid calls raise before any transformation; no silent degraded output. |
 | FR-TAB-05 | The system **should** compose generators (pipeline/decorator helpers) so multiple deficits can be applied sequentially with the same seeded contract. | [SHN-001](../SYS1/SYS1-DOMAIN.md#51-user-roles-and-stakeholder-needs-shn) | Should | A two-generator composition reproduces the concatenated result of the individual seeded runs. |
 | FR-TAB-06 | The system **should** generate deficit-augmented data in time that scales at most linearly with the number of rows for typical tabular dataset sizes. | [SHN-008](../SYS1/SYS1-DOMAIN.md#51-user-roles-and-stakeholder-needs-shn), [MOE-PERF-01](../SYS1/SYS1-DOMAIN.md#6-measures-of-effectiveness-moe) | Should | Benchmark scaling run: doubling the row count roughly doubles generation time (no superlinear growth) on tabular generators. |
+| FR-TAB-07 | The system **shall** provide a symmetric label-noise generator: given a target column position inside `X`, every target value is independently flipped with rate `flip_rate` to a uniformly chosen other class value; feature columns remain untouched. The row selection reuses the selector contract (default: `BernoulliSelector` over the target column; an explicit selector may restrict the candidate rows). | [SHN-010](../SYS1/SYS1-DOMAIN.md#51-user-roles-and-stakeholder-needs-shn), [MOE-FUNC-01](../SYS1/SYS1-DOMAIN.md#6-measures-of-effectiveness-moe), [MOE-FUNC-02](../SYS1/SYS1-DOMAIN.md#6-measures-of-effectiveness-moe) | Must | On a reference labeled dataset, a seeded run flips the target column of statistically the configured share of rows to other class values (never the same class), leaves every feature column unchanged, and respects `flip_rate` in [0, 1]; invalid parameters raise before transformation. |
+| FR-TAB-08 | The system **shall** provide a class-conditional label-noise generator: given a target column position inside `X` and a mapping `flip_rates` of class value to flip rate, the target value of each row of class `c` is independently flipped with rate `flip_rates[c]` (classes without an entry are never flipped) to a uniformly chosen other class value; feature columns remain untouched. | [SHN-010](../SYS1/SYS1-DOMAIN.md#51-user-roles-and-stakeholder-needs-shn), [MOE-FUNC-01](../SYS1/SYS1-DOMAIN.md#6-measures-of-effectiveness-moe), [MOE-QUAL-01](../SYS1/SYS1-DOMAIN.md#6-measures-of-effectiveness-moe) | Must | On a reference labeled dataset, a seeded run flips per class exactly the configured rate of that class's rows to other class values; unlisted classes stay untouched; a flip rate outside [0, 1] or a class value absent from the target column raises before transformation. |
 
 ### 3.2 Causal (DGP-based) tabular generators (SYF-CAUS)
 
@@ -201,7 +211,7 @@ covered by the NFRs in §4, not by features.
 
 | ID | Requirement | Source (SHN / MOE) | Priority | Verification criterion |
 |---|---|---|---|---|
-| FR-SEL-01 | The system **shall** provide the selector contract `X -> {variable: mask or score}` including at least the presets Always, Bernoulli, ExactCount, TopQuantile, Class and Proportional, with the same semantics in every family that accepts selectors. New selector presets may be added; the contract shall not restrict the set of selectable presets. | [SHN-002](../SYS1/SYS1-DOMAIN.md#51-user-roles-and-stakeholder-needs-shn), [MOE-FUNC-02](../SYS1/SYS1-DOMAIN.md#6-measures-of-effectiveness-moe) | Must | Each named preset applied to different families yields the documented selection (e.g., ExactCount selects exactly n rows in noise, drift, missingness); the six presets are importable and tested. |
+| FR-SEL-01 | The system **shall** provide the selector contract `X -> {variable: mask or score}` including at least the presets Always, Bernoulli, ExactCount, TopQuantile, Class, ClassBernoulli and Proportional, with the same semantics in every family that accepts selectors. New selector presets may be added; the contract shall not restrict the set of selectable presets. | [SHN-002](../SYS1/SYS1-DOMAIN.md#51-user-roles-and-stakeholder-needs-shn), [MOE-FUNC-02](../SYS1/SYS1-DOMAIN.md#6-measures-of-effectiveness-moe) | Must | Each named preset applied to different families yields the documented selection (e.g., ExactCount selects exactly n rows in noise, drift, missingness); the seven presets are importable and tested. |
 | FR-SEL-02 | The system **shall** accept any callable with the selector signature as a selector, and reject selector outputs that violate the contract (wrong shape, out-of-range scores) with a clear error. New selector presets implement the same signature and are usable wherever selectors are accepted. | [SHN-002](../SYS1/SYS1-DOMAIN.md#51-user-roles-and-stakeholder-needs-shn), [SHN-007](../SYS1/SYS1-DOMAIN.md#51-user-roles-and-stakeholder-needs-shn) | Must | Custom callable works across families; malformed selector output raises `ValueError`/`TypeError` before transformation. |
 | FR-SEL-03 | The system **shall** determine the selected rows/cells from the original, unmodified input data before applying any deficit, so that selection never depends on evaluation order or on partially applied deficits. When a selector targets several variables, the selector reports per-variable selections; how the consuming generator combines them into its effect is the generator's responsibility, documented per family (selector presets differ along two independent axes — decision source: value-blind vs value-driven; decision granularity: row-uniform vs per-column — see SYS1 §4.4). | [SHN-002](../SYS1/SYS1-DOMAIN.md#51-user-roles-and-stakeholder-needs-shn), [SHN-007](../SYS1/SYS1-DOMAIN.md#51-user-roles-and-stakeholder-needs-shn) | Must | For a value-driven selector, the selected rows/cells are exactly those the selector picks on the original data, regardless of the generator's internal transformation order; test: induce a transformation that would change the selector's input and verify selection is unaffected. |
 | FR-SEL-04 | The system **shall** preserve backward compatibility of the `selector=None` path where a generator documents it (None = all rows selected). | [SHN-005](../SYS1/SYS1-DOMAIN.md#51-user-roles-and-stakeholder-needs-shn), [MOE-MAINT-01](../SYS1/SYS1-DOMAIN.md#6-measures-of-effectiveness-moe) | Must | Generators documenting `selector=None` reproduce their whole-data behavior; test suite covers this path. |
@@ -505,22 +515,31 @@ endlegend
 
 ## 9. System Scope
 
-### 9.1 In Scope (v1 = release v0.2 from v0.1.1)
+> Scope revision 2026-12-22 (v0.2.0 iteration, decision by siebert): the four v0.2.0 work
+> items move IN scope; the previous blanket deferral of missingness unification is lifted
+> for item (2) of §9.2 (missingness-as-selectors, SYS1 [Q6](../SYS1/SYS1-DOMAIN.md#9-open-questions)).
 
-- SYF-TAB — the five tabular deficit families as committed, verified scope (Must)
+### 9.1 In Scope (v0.2.0 = next minor from v0.1.1)
+
+- SYF-TAB — the five tabular deficit families as committed, verified scope, including the label-noise generators of the noise family (FR-TAB-07, FR-TAB-08) (Must)
 - SYF-CAUS — the shipped causal/DGP-based tabular variants (Must)
 - SYF-SEL — the unified selector contract across families (Must)
 - SYF-GT — uniform, documented deficit-label reporting; each family states whether its labels refer to input or output rows (Must); the uniform accessor as a Should goal
 - SYF-TS, SYF-TXT, SYF-GRAPH — the shipped time series, text and graph generators, kept working under the same API contract (Should)
+- **NEW — DGP protocol slimming:** the causal backend contract is reduced to the whole-graph verbs `fit` / `sample` / `intervene` ([ADR-008](../SYS3/ADR/ADR-008_whole_graph_dgp_protocol.md)); per-node verbs leave the public protocol (pre-1.0 breaking change, changelog-documented) (Must)
+- **NEW — dowhy-gcm backend** (`GcmDGP`) behind the same DGP contract, optional `dowhy` extra, lazy imports (Must; shipped). A previously planned third backend on pgmpy was **dropped** 2026-12-22: benchmark evidence (`benchmarks/generators/tabular_data/_causal_backends.py`) shows pgmpy's per-row do-loop ~555× the algebra with no vectorized path; gcm's single-call `interventional_samples` pattern (and PyMC's vectorized posterior draws) cover the need.
+- **NEW — missingness-as-selectors:** MCAR/MAR/MNAR become selector configurations of a unified missingness generator (SYS1 [Q6](../SYS1/SYS1-DOMAIN.md#9-open-questions)); the dummy variants are deprecated or removed (decision in SWE1) (Must)
+- **NEW — `*Classes` variant decision** (SYS1 [Q3](../SYS1/SYS1-DOMAIN.md#9-open-questions)): keep, merge or thin-configure the per-class variants; outcome recorded and implemented (Must)
 - NFRs §4 in full (reproducibility, semantics accuracy, offline operation, import contracts, changelog-documented API changes)
 
-### 9.2 Out of Scope (v1) — Deferred
+### 9.2 Out of Scope (v0.2.0) — Deferred
 
-- **Generator variant unification** (merging Random*/Fixed* drift, base/*Classes, dummy MCAR/MAR/MNAR into single selector-driven generators) — deferred as future work (decision 2026-12-10); variants stay as-is; tracked in TODO.md items 2, 4, 5
+- **Drift/imbalance variant unification** (merging Random*/Fixed* drift, base/*Classes imbalance) — stays deferred (decision 2026-12-10) except for the `*Classes` keep/merge decision above; tracked in TODO.md items 4, 5
 - **Re-introduction of `CausalEdgePerturbationGenerator`** (relationship-level defects) — backlog item (SYS1 [Q5](../SYS1/SYS1-DOMAIN.md#9-open-questions)); underlying DGP edit is shipped and tested, no release commitment
-- **Per-class parameter expressibility in the selector contract** (e.g., per-class noise std) — requires a design decision (SYS1 [Q3](../SYS1/SYS1-DOMAIN.md#9-open-questions)); not part of v1
+- **Per-class parameter expressibility in the selector contract** (e.g., per-class noise std) — beyond the keep/merge decision above, per-class *parameters* (not per-class selection) stay out of v0.2.0 (SYS1 [Q3](../SYS1/SYS1-DOMAIN.md#9-open-questions), partially resolved); not part of v0.2.0
 - **v1.0 API stabilization** — badgers stays pre-1.0 semver for v0.2; a 1.0 cut with hardened API promises is a later decision
 - **OPT-RESEARCH literature/market analysis** — tailoring: not selected
+- **Full per-class transition-matrix label-noise generator** (asymmetric confusion, configurable destination distribution) — deferred to keep the v1 parameter space small (SYS1 [Q9](../SYS1/SYS1-DOMAIN.md#9-open-questions)); the two shipped generators cover symmetric and class-conditional flips with uniform destination
 - **KNW model register, OPS operations, SYS4 integration, SWE5 component-integration documents** — tailoring: options not selected
 
 ---
@@ -533,6 +552,7 @@ endlegend
 - The suite of existing tests, benchmarks and import contracts remains the verification infrastructure; no new test framework is introduced.
 - Users are responsible for their own data handling; the library performs no I/O beyond in-memory transformation (P8, [SHN-009](../SYS1/SYS1-DOMAIN.md#51-user-roles-and-stakeholder-needs-shn)).
 - The GitHub repository and issue tracker (Fraunhofer-IESE/badgers) are the stakeholder communication channel; TODO.md is the working backlog feeding feature derivation.
+- Label noise semantics (decision 2026-12-18): the target column is designated by an integer column position inside `X` (the library's X-only convention); the flip destination is uniformly chosen among the other class values; flipped rows are reported through the noise family's label reporting (`get_noise_labels`); the class-conditional generator realizes per-class rates via the new core preset `ClassBernoulliSelector` (SYS1 [Q10](../SYS1/SYS1-DOMAIN.md#9-open-questions), resolved 2026-12-18); causal label-noise variants are deferred.
 
 ---
 

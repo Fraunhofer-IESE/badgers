@@ -193,3 +193,5 @@ docs/superpowers/
 
 .agents
 .github/agents
+
+.saved-chat-sessions/

@@ -22,6 +22,7 @@ __all__ = [
     "TopQuantileSelector",
     "ClassSelector",
     "ClassCountSelector",
+    "ClassBernoulliSelector",
     "ProportionalSelector",
 ]
 
@@ -242,3 +243,72 @@ class ProportionalSelector:
     def __repr__(self) -> str:
         return (f"ProportionalSelector(columns={self.columns!r}, "
                 f"column={self.column!r})")
+
+
+class ClassBernoulliSelector:
+    """Selector: per-class i.i.d. Bernoulli draws over the rows of each
+    listed class.
+
+    The class-aware sibling of :class:`~badgers.core.selectors.BernoulliSelector`:
+    reads the class labels from ``class_column`` ONCE; for every class
+    value in ``rates`` each row of that class is selected INDEPENDENTLY
+    with probability ``rates[class_value]`` (i.i.d. per row -- the
+    per-class-rate semantics that per-class deficit rates need, unlike
+    :class:`ClassSelector`'s share-of-total-rows counts). Classes absent
+    from ``rates`` select nothing; a rate for a class value missing from
+    ``X`` raises (typo protection). The union mask is returned under EVERY
+    target column (one draw per class block, broadcast across targets).
+
+    Parameters
+    ----------
+    columns : int or sequence of int
+        Column positions this selector covers.
+    class_column : int
+        Position of the column holding the class labels.
+    rates : dict mapping class_value -> float in [0, 1]
+        Per-class i.i.d. selection probability.
+    rng : numpy.random.Generator or None, default=None
+        Random generator used for the draws.
+    """
+
+    def __init__(self, columns: int | Sequence[int], class_column: int,
+                 rates: dict, rng: np.random.Generator | None = None):
+        self.columns = _validate_columns(columns)
+        if not isinstance(class_column, (int, np.integer)):
+            raise ValueError(
+                f"class_column must be an int position, got {class_column!r}")
+        self.class_column = int(class_column)
+        if not isinstance(rates, dict):
+            raise ValueError(
+                f"rates must be a dict mapping class values to rates in "
+                f"[0, 1], got {rates!r}")
+        for value, rate in rates.items():
+            _validate_rate(rate, f"rates[{value!r}]")
+        self.rates = rates
+        self.rng = rng
+
+    def __call__(self, X: np.ndarray, targets=None):
+        _require_rng(self)
+        if not (0 <= self.class_column < X.shape[1]):
+            raise ValueError(
+                f"the selector's class_column {self.class_column} is not a "
+                f"valid column position in X with {X.shape[1]} columns")
+        targets = _resolve_targets(self, X, targets)
+        labels = X[:, self.class_column]
+        values = set(np.unique(labels).tolist())
+        unknown = [v for v in self.rates if v not in values]
+        if unknown:
+            raise ValueError(
+                f"class value(s) {unknown!r} not found in column "
+                f"{self.class_column} (found {sorted(values)!r})")
+        mask = np.zeros(X.shape[0], dtype=bool)
+        for class_value, rate in self.rates.items():
+            if rate > 0:
+                rows = labels == class_value
+                draws = self.rng.random(int(rows.sum())) < rate
+                mask[rows] |= draws
+        return {col: mask for col in targets}
+
+    def __repr__(self) -> str:
+        return (f"ClassBernoulliSelector(columns={self.columns!r}, "
+                f"class_column={self.class_column!r}, rates={self.rates!r})")

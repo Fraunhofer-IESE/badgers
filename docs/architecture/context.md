@@ -44,8 +44,8 @@ flowchart LR
 | SciPy | hard dependency | Distributions used by noise and outlier samplers. |
 | scikit-learn | hard dependency | Estimators used by drift detection and by the default DGP backend. |
 | NetworkX | hard dependency | Graph structure for the causal generators and the graph missingness generator. |
-| PyMC / PyTensor | optional extra `pymc` | One DGP backend (`PyMCSCMDGP`). |
-| DoWhy GCM | optional extra `dowhy` | One DGP backend (`GcmSCMDGP`). |
+| PyMC / PyTensor | optional extra `pymc` | One DGP backend (`PymcDGP`). |
+| DoWhy GCM | optional extra `dowhy` | One DGP backend (`GcmDGP`). |
 
 The two optional backends are imported **lazily**, inside their own modules, via a PEP 562
 `__getattr__` in `badgers.core.dgp.backends`. Importing `badgers` or `badgers.core.dgp` must

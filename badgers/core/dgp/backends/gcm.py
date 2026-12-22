@@ -5,27 +5,28 @@ Users familiar with dowhy-gcm build their own causal model — custom
 mechanism the library offers — and hand the finished object to badgers.
 Badgers does NOT replace dowhy-gcm: this adapter translates the badgers
 DGP protocol onto the mechanisms the user configured, so ``sample`` and
-Pearl-surgery ``intervene`` run on the generic ``DGPMixin`` path.
+Pearl-surgery ``intervene`` is implemented by the private whole-graph
+cascade walk of the base class (``badgers.core.dgp.base.DGP``).
 
 Mapping (dowhy 0.13):
 
 - ``fit`` delegates mechanism fitting wholesale to ``gcm.fit`` on a
   DataFrame in ``column_mapping`` order — whatever the user configured
   per node is fitted by gcm exactly as gcm would fit it;
-- non-root ``AdditiveNoiseModel`` nodes: ``response`` is
+- non-root ``AdditiveNoiseModel`` nodes: the deterministic part is
   ``prediction_model.predict(parent_values)``; noise is the EMPIRICAL
   residual distribution (``mechanism.estimate_noise`` residuals cached at
   fit time and resampled with the caller's rng — gcm's own draw paths use
   global ``np.random`` with no seed, which would break the library-wide
   reproducibility contract);
-- cascade composition (``structural``) delegates to the mechanism's own
+- cascade composition (``_structural``) delegates to the mechanism's own
   ``evaluate(parents, noise)`` — dowhy owns the deterministic form
   (continuous additive, ROUNDED discrete additive, classifier class
   CDFs) while badgers keeps drawing the noise (empirical residuals /
   classifier uniforms) with the caller's rng;
-- root ``EmpiricalDistribution`` nodes: ``response`` returns zeros and
-  ``draw_noise`` resamples the stored observations ``mechanism.data``
-  (response + noise reconstructs the marginal);
+- root ``EmpiricalDistribution`` nodes: the deterministic part is zeros
+  and the noise draw resamples the stored observations
+  ``mechanism.data`` (response + noise reconstructs the marginal);
 - any other mechanism type raises a clear ``NotImplementedError`` at fit
   time naming the node and mechanism class.
 """
@@ -34,10 +35,10 @@ import numpy as np
 import pandas as pd
 
 from badgers.core.causal_graph import get_parents
-from badgers.core.dgp.base import DGPMixin
+from badgers.core.dgp.base import DGP
 
 
-class GcmSCMDGP(DGPMixin):
+class GcmDGP(DGP):
     """Plug an externally built ``dowhy.gcm`` causal model into badgers.
 
     Args:
@@ -56,13 +57,15 @@ class GcmSCMDGP(DGPMixin):
 
     Requires the optional ``dowhy`` extra (``pip install badgers[dowhy]``).
 
-    Classifier nodes couple ``response`` to ``draw_noise`` for DIRECT
-    protocol calls: ``response`` captures the pending parent values that
-    ``draw_noise`` then consumes (it receives no parents itself). The
-    cascade path (``sample``/``intervene``) bypasses this coupling —
-    ``structural`` calls ``ClassifierFCM.evaluate`` directly, which takes
-    the parents and the uniform noise. Discrete classes are
-    numeric-encoded (``get_class_names`` coerced to float).
+    Classifier nodes: the class comes from an inverse-CDF draw over the
+    classifier's class probabilities for the GIVEN parent values
+    (``_structural`` owns that composition directly). The separate
+    ``_response`` / ``_draw_noise`` pair (used by the edit views'
+    closed-form derivations) keeps a stateful coupling for classifier
+    nodes: ``_response`` captures the pending parent values that
+    ``_draw_noise`` then consumes (it receives no parents itself).
+    Discrete classes are numeric-encoded (``get_class_names`` coerced to
+    float).
     """
 
     def __init__(self, causal_model, column_mapping=None):
@@ -86,19 +89,21 @@ class GcmSCMDGP(DGPMixin):
                     "of graph nodes."
                 )
         self.column_mapping = column_mapping
-        self._mech = {}
-        self._residuals = {}  # node -> empirical residuals (non-root ANM)
-        self._data = {}       # node -> observed values (empirical root)
-        self._clf = {}        # node -> ClassifierFCM mechanism
-        self._pending = {}    # node -> parent_values captured by last response call
+        self._mechanisms = {}          # node -> gcm mechanism object
+        self._residuals = {}           # node -> empirical residuals (non-root ANM)
+        self._root_observations = {}   # node -> observed values (empirical root)
+        self._classifier_mechanisms = {}  # node -> ClassifierFCM mechanism
+        # node -> parent_values captured by the last _response call
+        # (a classifier's class draw needs them; see _draw_noise)
+        self._last_response_parent_values = {}
 
     def is_fitted(self):
         """True iff every graph node has a translated mechanism."""
-        return all(node in self._mech for node in self.graph.nodes)
+        return all(node in self._mechanisms for node in self.graph.nodes)
 
-    def fit_node(self, node, parents, data):
+    def _translate_node(self, node, parents, data):
         """Translate one node's mechanism (the bulk of the work happens in
-        :meth:`fit`, which delegates to ``gcm.fit``; ``fit_node`` validates
+        :meth:`fit`, which delegates to ``gcm.fit``; ``_translate_node`` validates
         and caches the per-node translation)."""
         from dowhy.gcm import AdditiveNoiseModel, ClassifierFCM, EmpiricalDistribution
 
@@ -115,7 +120,7 @@ class GcmSCMDGP(DGPMixin):
                     f"AdditiveNoiseModel; use EmpiricalDistribution (or a "
                     f"ScipyDistribution) for root nodes."
                 )
-            self._mech[node] = mech
+            self._mechanisms[node] = mech
             return
         if isinstance(mech, EmpiricalDistribution):
             if parents:
@@ -124,7 +129,7 @@ class GcmSCMDGP(DGPMixin):
                     f"mechanism is an EmpiricalDistribution, which is only "
                     f"valid for root nodes."
                 )
-            self._mech[node] = mech
+            self._mechanisms[node] = mech
             return
         if isinstance(mech, ClassifierFCM):
             if not parents:
@@ -132,11 +137,11 @@ class GcmSCMDGP(DGPMixin):
                     f"Node '{node}' is a root but its mechanism is a "
                     f"ClassifierFCM; use EmpiricalDistribution for roots."
                 )
-            self._mech[node] = mech
-            self._clf[node] = mech
+            self._mechanisms[node] = mech
+            self._classifier_mechanisms[node] = mech
             return
         raise NotImplementedError(
-            f"GcmSCMDGP does not support mechanism "
+            f"GcmDGP does not support mechanism "
             f"{type(mech).__name__} for node '{node}' yet. Supported: "
             f"AdditiveNoiseModel (non-root), ClassifierFCM (non-root, "
             f"discrete), EmpiricalDistribution (root)."
@@ -165,9 +170,9 @@ class GcmSCMDGP(DGPMixin):
 
         data = np.asarray(X)
         # validate all nodes up front (this also caches the mechanism
-        # translation into self._mech)
+        # translation into self._mechanisms)
         for node in self.graph.nodes:
-            self.fit_node(node, get_parents(self.graph, node), data)
+            self._translate_node(node, get_parents(self.graph, node), data)
 
         columns = [None] * len(self.graph.nodes)
         for node, col in self.column_mapping.items():
@@ -184,7 +189,7 @@ class GcmSCMDGP(DGPMixin):
         from dowhy.gcm import AdditiveNoiseModel, ClassifierFCM
 
         for node in self.graph.nodes:
-            mech = self._mech[node]
+            mech = self._mechanisms[node]
             if isinstance(mech, AdditiveNoiseModel):
                 # this branch also catches DiscreteAdditiveNoiseModel (a
                 # subclass) — and that is CORRECT: dowhy's overridden
@@ -201,25 +206,29 @@ class GcmSCMDGP(DGPMixin):
                 # gcm.fit already fitted the classifier; nothing extra to cache
                 pass
             else:  # EmpiricalDistribution root
-                self._data[node] = np.asarray(mech.data).ravel()
+                self._root_observations[node] = np.asarray(mech.data).ravel()
         return self
 
-    def response(self, node, parent_values):
+    def _resolve_parameters(self, rng=None):
+        """One fitted parameter set: no uncertainty to resolve."""
+        return self
+
+    def _response(self, node, parent_values):
         from dowhy.gcm import ClassifierFCM, DiscreteAdditiveNoiseModel
 
-        mech = self._mech[node]
+        mech = self._mechanisms[node]
         if isinstance(mech, ClassifierFCM):
             # the deterministic part of a classifier FCM contributes nothing:
             # the CLASS comes from draw_noise (inverse-CDF sampled from the
             # classifier's class probabilities over the PENDING parent
             # values — draw_noise receives no parents, so they are captured
             # here at the last response call).
-            self._pending[node] = parent_values
+            self._last_response_parent_values[node] = parent_values
             return np.zeros(parent_values.shape[0])
         if hasattr(mech, "prediction_model"):
             # NaN-cascade semantics (G9): sklearn estimators REJECT NaN
             # input, so evaluate finite rows only and let NaN parents
-            # propagate to a NaN response (the mixin's sample/intervene
+            # propagate to a NaN response (the whole-graph cascade
             # then cascade NaNs to the descendants exactly like the pure
             # NumPy backends did).
             parent_values = np.asarray(parent_values, dtype=float)
@@ -237,12 +246,12 @@ class GcmSCMDGP(DGPMixin):
                 out[finite] = np.round(out[finite])
             return out
         # EmpiricalDistribution root: the marginal comes entirely from
-        # draw_noise; the deterministic part contributes zeros (the mixin's
+        # draw_noise; the deterministic part contributes zeros (the cascade's
         # sample/intervene always call response, even for roots, with
         # parent_values of shape (n, 0)).
         return np.zeros(parent_values.shape[0])
 
-    def structural(self, node, parent_values, rng, n):
+    def _structural(self, node, parent_values, rng, n):
         """Cascade composition delegated to the mechanism's own
         ``evaluate`` (badgers draws the noise, dowhy owns the math).
 
@@ -265,13 +274,13 @@ class GcmSCMDGP(DGPMixin):
         """
         from dowhy.gcm.causal_mechanisms import ClassifierFCM, FunctionalCausalModel
 
-        mech = self._mech[node]
+        mech = self._mechanisms[node]
         if not isinstance(mech, FunctionalCausalModel):
             # EmpiricalDistribution root: additive composition
-            return self.response(node, parent_values) + self.draw_noise(node, rng, n)
+            return self._response(node, parent_values) + self._draw_noise(node, rng, n)
         # NaN-cascade semantics (G9): sklearn estimators REJECT NaN input,
         # so evaluate finite rows only and let NaN parents propagate to a
-        # NaN value (the mixin's sample/intervene then cascade NaNs exactly
+        # NaN value (the whole-graph cascade then cascade NaNs exactly
         # like the pure NumPy backends do).
         parent_values = np.asarray(parent_values, dtype=float)
         finite = np.isfinite(parent_values).all(axis=1)
@@ -281,44 +290,47 @@ class GcmSCMDGP(DGPMixin):
             if isinstance(mech, ClassifierFCM):
                 noise = rng.random(k)
             else:
-                noise = self.draw_noise(node, rng, k)
+                noise = self._draw_noise(node, rng, k)
             out[finite] = np.asarray(
                 mech.evaluate(parent_values[finite], noise), dtype=float
             ).ravel()
         return out
 
-    def draw_noise(self, node, rng, n):
-        if node in self._clf:
+    def _draw_noise(self, node, rng, n):
+        if node in self._classifier_mechanisms:
             # classifier FCM: the noise draw IS the class — inverse-CDF
             # sampling of the class probabilities over the pending parent
             # values (gcm's own evaluate is unseeded, never call it here).
-            if node not in self._pending:
+            if node not in self._last_response_parent_values:
                 raise RuntimeError(
-                    f"GcmSCMDGP.draw_noise for classifier node '{node}' requires a "
-                    f"preceding response(node, parent_values) call in the same cascade"
+                    f"GcmDGP._draw_noise for classifier node '{node}' requires a "
+                    f"preceding _response(node, parent_values) call in the same cascade"
                 )
-            pending = np.asarray(self._pending.pop(node), dtype=float)
+            pending = np.asarray(self._last_response_parent_values.pop(node), dtype=float)
+            # the classes are drawn for the PENDING rows: one _response call
+            # (m rows) followed by one _draw_noise call yields m classes
+            m = pending.shape[0]
             # NaN-cascade semantics: NaN parent rows get NaN classes
             # (no probabilities can be estimated for them).
             finite = np.isfinite(pending).all(axis=1)
-            idx = np.full(n, -1)
+            idx = np.full(m, -1)
             if finite.any():
                 P = np.asarray(
-                    self._clf[node].estimate_probabilities(pending[finite]),
+                    self._classifier_mechanisms[node].estimate_probabilities(pending[finite]),
                     dtype=float,
                 )
                 u = rng.random(int(finite.sum()))
                 cum = np.cumsum(P, axis=1)
                 idx[finite] = (u[:, None] > cum).sum(axis=1)
                 idx[finite] = np.clip(idx[finite], 0, P.shape[1] - 1)
-            out = np.full(n, np.nan)
+            out = np.full(m, np.nan)
             finite_idx = idx >= 0
             out[finite_idx] = np.asarray(
-                self._clf[node].get_class_names(idx[finite_idx]), dtype=float
+                self._classifier_mechanisms[node].get_class_names(idx[finite_idx]), dtype=float
             )
             return out
         if node in self._residuals:
             # empirical noise: resample fitted residuals with the caller's rng
             return rng.choice(self._residuals[node], size=n)
         # root: resample the observed marginal (response contributes zeros)
-        return rng.choice(self._data[node], size=n)
+        return rng.choice(self._root_observations[node], size=n)

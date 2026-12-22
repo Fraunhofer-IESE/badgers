@@ -1,41 +1,47 @@
-"""Shared defaults for DGP backends (mixin base class).
+"""Whole-graph DGP protocol: ONE base class (ADR-008, v0.2.0).
 
-Backends implement ``fit_node`` and expose ``response`` / ``draw_noise``
-(plus a ``structural`` override when the composition is not additive).
-Everything else is generic algebra, provided once here — identical for
-every backend by construction:
+A backend is a WHOLE-GRAPH causal engine behind three verbs:
 
-- ``fit`` (whole-graph topological walk over ``fit_node``),
-- ``sample`` (joint sampling),
-- ``intervene`` (Pearl surgery on given rows).
+- ``fit(X)`` — fit every node's mechanism from the data (backend-private
+  strategy; per-node decomposition, noise drawing and NaN handling are no
+  longer part of the contract);
+- ``sample(rng, n)`` — ``n`` fresh joint rows from the fitted model;
+- ``intervene(data_rows, nodes, values, rng)`` — Pearl surgery on GIVEN rows:
+  pin the nodes at ``values`` (per-row arrays), recompute ALL descendants
+  with fresh noise drawn from the caller's rng, touch nothing else.
 
-Every cascade (``sample``/``intervene``) starts by asking the backend for
-its parameter set via :meth:`pick_parameters` — a hook with the default
-"THIS DGP" (deterministic backends have exactly one fitted parameter
-set; uncertainty-carrying backends like ``PyMCSCMDGP`` override it to pin
-one coherent draw from the caller's rng).
+Plus the two structure attributes every consumer needs: ``graph`` (a
+``networkx.DiGraph``) and ``column_mapping`` (node name -> integer
+column index).
 
-The DGP is immutable and rngless: all randomness enters through the
-``rng`` argument the CALLER provides. Structure edits are NOT methods on
-the DGP: modifications live in ``badgers.core.dgp.edits`` as free
-functions returning a new DGP (exact view edits only).
+``DGP`` is the SINGLE base class of the protocol: it implements
+``sample`` and ``intervene`` as a topological cascade walk over
+backend-private per-node hooks. A backend therefore provides only:
 
-Backends may override any of the evaluation verbs with a native
-implementation; overrides must preserve the protocol semantics
-(intervention semantics, column shapes) — conformance is tested per
-backend against these generic reference implementations.
+- ``fit`` / ``is_fitted`` — its own mechanism fitting;
+- ``graph`` / ``column_mapping`` — the structure attributes;
+- ``_resolve_parameters(rng)`` — how ONE cascade's parameter set is
+  resolved (e.g. one coherent posterior draw); default: the DGP itself
+  (for backends without free parameters);
+- ``_structural(node, parent_values, rng, n)`` on the resolved parameter
+  set — one node's values (deterministic part + fresh noise, NaN-aware).
+
+The per-node verbs of the pre-slimming protocol (``fit_node`` /
+``response`` / ``draw_noise`` / ``structural`` / ``pick_parameters``) are
+NOT part of this contract. Backends implement their own batching strategy
+behind ``intervene`` (vectorized mechanism evaluation, closed-form
+do-surgery, per-row calls — each backend's choice, benchmarked per
+backend). All randomness enters through the caller's ``rng``.
 """
 
 from __future__ import annotations
 
+from typing import Hashable, Iterable
+
 import networkx as nx
 import numpy as np
 
-from badgers.core.causal_graph import (
-    get_parents,
-    ordered_descendants,
-    topological_order,
-)
+from badgers.core.causal_graph import get_parents, ordered_descendants
 
 
 def _as_node_list(nodes):
@@ -48,128 +54,176 @@ def _as_node_list(nodes):
         return [nodes]
 
 
-class DGPMixin:
-    """Mixin providing default ``fit``, ``sample``, ``intervene`` and the
-    structure edits."""
+def _normalize_values(nodes, values):
+    """Validate/normalize the per-node pinned ``values`` of an intervention.
 
+    Accepts a 1-D array (exactly one node) or a sequence with one per-row
+    array per node; returns a list aligned with ``nodes`` or ``None``.
+    """
+    if values is None:
+        return None
+    values = np.asarray(values, dtype=float)
+    if values.ndim == 1:
+        if len(nodes) != 1:
+            raise ValueError(
+                "a 1-D values array requires exactly one node, "
+                f"got {len(nodes)} nodes"
+            )
+        return [values]
+    if values.ndim == 2 and len(nodes) == 1:
+        return [values.ravel()]
+    if len(values) != len(nodes):
+        raise ValueError(
+            "values must have one per-row array per node "
+            f"({len(nodes)} nodes, got {len(values)} values)"
+        )
+    return list(values)
+
+
+def _sample_nodes(evaluate_node, graph, column_mapping, n, rng):
+    """Whole-graph ``sample`` as a topological cascade.
+
+    ``evaluate_node(node, parent_values, rng, k)`` returns the node's
+    values (deterministic part + fresh noise) for ``k`` rows; roots get
+    ``parent_values`` of shape ``(n, 0)``.
+    """
+    out = np.zeros((n, len(graph.nodes)))
+    for node in nx.topological_sort(graph):
+        pcols = [column_mapping[p] for p in get_parents(graph, node)]
+        out[:, column_mapping[node]] = evaluate_node(
+            node, out[:, pcols], rng, n
+        )
+    return out
+
+
+def _intervene_nodes(evaluate_node, graph, column_mapping, data_rows, nodes,
+                     values, rng):
+    """Whole-graph ``intervene``: Pearl surgery on the GIVEN rows.
+
+    ``data_rows`` is the DATA of the selected rows (shape
+    ``(n_rows, n_features)``) — NOT row indices. Writes ``values`` into
+    the nodes' columns (``None`` keeps the current values — callers that
+    pre-write their perturbation), then recomputes ALL descendants
+    topologically through ``evaluate_node`` (pinned nodes stay pinned
+    even if one is a descendant of another). Upstream and non-descendant
+    columns and rows are untouched; NaN parents propagate through
+    whatever the evaluator returns for them.
+    """
+    nodes = _as_node_list(nodes)
+    if rng is None:
+        raise ValueError(
+            "intervene requires rng (descendants are recomputed with "
+            "fresh noise)"
+        )
+    values = _normalize_values(nodes, values)
+    if values is not None:
+        for node, vals in zip(nodes, values, strict=True):
+            data_rows[:, column_mapping[node]] = vals
+    pinned = set(nodes)
+    n = data_rows.shape[0]
+    for child in ordered_descendants(graph, nodes):
+        if child in pinned:
+            continue
+        pcols = [column_mapping[p] for p in get_parents(graph, child)]
+        data_rows[:, column_mapping[child]] = evaluate_node(
+            child, data_rows[:, pcols], rng, n
+        )
+    return data_rows
+
+
+class DGP:
+    """THE base class of the whole-graph DGP protocol (ADR-008).
+
+    ``sample``/``intervene`` are implemented HERE, as a topological
+    cascade walk; a backend subclass only supplies its mechanisms
+    through the hooks documented in the module docstring.
+    """
+
+    #: The structural DAG (latent variables).
     graph: nx.DiGraph
+    #: Node -> integer column index of its measurement.
     column_mapping: dict
 
-    def fit(self, X: np.ndarray) -> DGPMixin:
-        """Fit every structural node's mechanism, in topological order."""
-        for node in topological_order(self.graph):
-            self.fit_node(node, get_parents(self.graph, node), X)
+    def fit(self, X: np.ndarray) -> "DGP":
+        """Fit every node's mechanism from the data; return ``self``.
+
+        A backend MUST override this (generators call ``fit`` on any
+        backend passed via ``fit(dgp=...)``; unfitted backends are
+        fitted lazily on the generate-time data).
+        """
+        raise NotImplementedError
+
+    def is_fitted(self) -> bool:
+        """True iff the backend can ``sample`` and ``intervene``.
+
+        A backend MUST override this.
+        """
+        raise NotImplementedError
+
+    # -- the per-cascade hooks a backend resolves -----------------------------
+
+    def _resolve_parameters(self, rng=None):
+        """Fitted parameter set for one cascade; default: this DGP.
+
+        A backend with parameter uncertainty (e.g. Bayesian posteriors)
+        overrides this to resolve ONE coherent set (e.g. one posterior
+        draw, from ``rng``); the resolved object must provide
+        ``graph``, ``column_mapping`` and ``_structural``.
+        """
         return self
 
+    def _eval_node(self, parameters, node, parent_values, rng, n):
+        return parameters._structural(node, parent_values, rng, n)
 
-    def sample(self, rng: np.random.Generator, n: int) -> np.ndarray:
-        """Sample ``n`` joint rows.
+    # -- the two whole-graph verbs (implemented here) --------------------------
 
-        Topological walk: every node contributes its :meth:`structural`
-        values (default: the additive composition ``response(parents) +
-        draw_noise``); for roots, ``parent_values`` has shape ``(n, 0)``.
+    def sample(self, rng, n):
+        """Sample ``n`` joint rows (one coherent parameter set per call).
 
-        ONE parameter set drives the whole cascade (one call = one
-        coherent model); see :meth:`pick_parameters`.
+        Returns an array of shape ``(n, len(graph.nodes))`` ordered by
+        ``column_mapping``. Deterministic given the same ``rng`` state.
         """
-        carrier = self.pick_parameters(rng)
-        order = topological_order(carrier.graph)
-        X_sampled = np.zeros((n, len(carrier.graph.nodes)))
-        for node in order:
-            col = carrier.column_mapping[node]
-            pcols = [
-                carrier.column_mapping[p]
-                for p in get_parents(carrier.graph, node)
-            ]
-            X_sampled[:, col] = carrier.structural(
-                node, X_sampled[:, pcols], rng, n
-            )
-        return X_sampled
+        parameters = self._resolve_parameters(rng)
+        return _sample_nodes(
+            lambda node, pv, r, k: self._eval_node(parameters, node, pv, r, k),
+            parameters.graph, parameters.column_mapping, n, rng,
+        )
 
-    def structural(self, node, parent_values, rng, n):
-        """One node's values for a cascade: compose the deterministic
-        part and the noise.
+    def intervene(self, data_rows, nodes, values=None, *, rng=None):
+        """Pearl surgery applied to GIVEN rows (one coherent parameter set).
 
-        Default: the additive composition ``response(parents) +
-        draw_noise``. Backends whose mechanisms are not additive (e.g.
-        dowhy functional causal models, where ``evaluate`` owns the
-        composition — rounded predictions, class CDFs, post-nonlinear
-        links) override this and delegate the composition to the
-        library's own ``evaluate`` while still drawing the noise with
-        the caller's ``rng``.
-        """
-        return self.response(node, parent_values) + self.draw_noise(node, rng, n)
+        Semantics (the conformance contract, tested per backend):
 
-    # -- Value-level intervention --------------------------------------------
-
-    def intervene(self, rows, nodes, values=None, *, rng=None):
-        """Pearl surgery applied to given rows: fix the nodes at ``values``,
-        recompute ALL their descendants with fresh noise.
-
-        Semantics:
-
-        1. If ``values`` is given, overwrite each node's column (the
-           intervention itself; ``None`` keeps the current column values —
-           callers that pre-write their perturbation use this).
-        2. Walk the descendants of ``nodes`` in topological order (the
-           intervened nodes themselves are excluded — pinned values stay
-           pinned even if one intervened node is a descendant of another)
-           and recompute each via :meth:`structural` (default
-           ``response(parents_new) + fresh noise``).
+        1. If ``values`` is given, overwrite each node's column (one
+           per-row array of shape ``(n_rows,)`` per node, same order as
+           ``nodes``); ``None`` keeps the current column values — callers
+           that pre-write their perturbation use this.
+        2. Recompute ALL descendants of ``nodes`` (topological order, the
+           intervened nodes themselves excluded — pinned values stay pinned
+           even if one intervened node is a descendant of another) with
+           fresh noise drawn from ``rng``.
 
         Upstream and non-descendant columns and rows are untouched.
         Pre-existing NaNs in a recomputed descendant column are
         re-evaluated (a NaN parent propagates to the child; a NaN child
-        with finite parents is recomputed to a finite value).
+        with finite parents is recomputed to a finite value). The batched
+        per-row strategy (all rows in one sweep) is the backend's private
+        choice; the semantics do not change with it.
 
         Args:
-            rows: array of shape (n_rows, n_features); modified in place.
+            data_rows: the DATA of the selected rows, array of shape
+                ``(n_rows, n_features)`` — NOT row indices; modified in
+                place.
             nodes: one node or a list of nodes to intervene on.
-            values: optional list of per-node column values (one array of
-                shape (n_rows,) per node, same order as ``nodes``).
+            values: optional list of per-node column values.
             rng: NumPy generator (fresh descendant noise); required.
 
         Returns:
-            The same ``rows`` array, with the intervention applied.
+            The same ``data_rows`` array, with the intervention applied.
         """
-        nodes = _as_node_list(nodes)
-        if rng is None:
-            raise ValueError(
-                "intervene requires rng (descendants are recomputed with "
-                "fresh noise)"
-            )
-        # ONE parameter set drives the whole cascade (one intervention =
-        # one coherent model); see pick_parameters.
-        carrier = self.pick_parameters(rng)
-        if values is not None:
-            for node, vals in zip(nodes, values, strict=True):
-                rows[:, carrier.column_mapping[node]] = vals
-        pinned = set(nodes)
-        n = rows.shape[0]
-        for child in ordered_descendants(carrier.graph, nodes):
-            if child in pinned:
-                continue
-            ccol = carrier.column_mapping[child]
-            pcols = [
-                carrier.column_mapping[p]
-                for p in get_parents(carrier.graph, child)
-            ]
-            rows[:, ccol] = carrier.structural(child, rows[:, pcols], rng, n)
-        return rows
-
-    def pick_parameters(self, rng=None):
-        """Hook called ONCE at the top of ``sample``/``intervene``: return
-        the DGP instance whose mechanisms should drive this cascade.
-
-        Generic default: ``self`` — a deterministic backend fits exactly
-        ONE parameter set, so there is nothing to choose and no rng is
-        consumed. Backends carrying parameter uncertainty override it:
-        they use ``rng`` to select ONE coherent parameter draw and return
-        a read-only view of themselves evaluating it. Separation of
-        concerns: the DGP keeps every draw from ``fit``; the choice of
-        which one drives a batch is made at the top of each cascade, from
-        the caller's rng — never inside ``response`` (which takes no rng)
-        and never by mutating the fitted DGP.
-        """
-        return self
-
+        parameters = self._resolve_parameters(rng)
+        return _intervene_nodes(
+            lambda node, pv, r, k: self._eval_node(parameters, node, pv, r, k),
+            parameters.graph, parameters.column_mapping, data_rows, nodes,
+            values, rng,
+        )

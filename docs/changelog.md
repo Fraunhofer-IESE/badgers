@@ -6,6 +6,44 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
 
 ### Changed (breaking)
 
+- **DGP backend protocol is a whole-graph contract** (ADR-008) — a backend
+  is a whole-graph causal engine behind `fit(X)` / `sample(rng, n)` /
+  `intervene(rows, nodes, values, rng)` plus `graph` and `column_mapping`.
+  The per-node verbs (`fit_node`, `response`, `draw_noise`, `structural`)
+  and the `pick_parameters` hook leave the public protocol; per-node
+  decomposition, noise drawing, batching and NaN handling become
+  backend-private implementation detail. `DGPMixin` (the generic cascade
+  algebra in `badgers.core.dgp.base`) is removed — backends own their
+  cascades inside the single base class `badgers.core.dgp.base.DGP`.
+  Consequences:
+  - `GcmDGP` and `PymcDGP` implement the whole-graph verbs natively;
+    PyMC resolves its ONE coherent posterior draw inside each
+    `sample`/`intervene` call (from the caller's rng) instead of through
+    the removed `pick_parameters` hook.
+- **Removed the pure-NumPy shipped backend `LinearGaussianDGP`**
+  (`badgers.core.dgp.linear_gaussian`): badgers owns NO causal mechanism of
+  its own — every fitted mechanism belongs to a backend. There is no
+  default backend; causal generators REQUIRE an injected `dgp=...` (for
+  example `GcmDGP`, `PymcDGP`).
+- **Dropped the planned pgmpy backend** (`PgmpyDGP` was never shipped):
+  a six-strategy benchmark (`benchmarks/generators/tabular_data/
+  _causal_backends.py`, same graph and interventions per backend) shows
+  pgmpy's `simulate(do=...)` has no vectorized path for per-row pinned
+  values — the per-row do-loop is ~555x the cascade algebra, and the
+  adapter would have to reimplement the algebra on pgmpy's CPD math to
+  match it. The shipped backends are `GcmDGP` (dowhy extra) and
+  `PymcDGP` (pymc extra); a pgmpy strategy is kept in the benchmark
+  as a cross-backend semantics reference only (ADR-008 amendment
+  2026-12-22).
+- **Removed the structure-edit vocabulary** (`badgers.core.dgp.edits`:
+  `scale_edge` / `remove_edge` / `add_edge_contribution` / `exogenize` /
+  `set_form`, and the private view layer in `badgers.core.dgp.views`):
+  nothing in the library consumes it today, and badgers owns no causal
+  mechanism for it to manipulate. Structural modification of a fitted SCM
+  is the BACKEND's job — build the modified SCM with the wrapped library's
+  own API, fit it, and wrap it again. A structure-edit vocabulary may be
+  reintroduced only together with a concrete consumer (e.g.,
+  missingness-as-selectors).
 - **Out-of-distribution samplers are instances only** (SWE2-ADR-002) —
   generators that accept an `out_of_distribution_sampler` parameter no longer
   accept sampler *names* (strings). Pass a sampler instance
@@ -283,7 +321,7 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   a causal generator accepts: the constructor is `CausalGenerator(random_generator=..., dgp=None)`
   and the only structure param anywhere on the generator is `dgp=` (or
   `use_dgp(dgp)`). The DGP carries `graph` and `column_mapping` itself —
-  build one with e.g. `dgp = GcmSCMDGP(scm).fit(X)` (see
+  build one with e.g. `dgp = GcmDGP(scm).fit(X)` (see
   `docs/tutorials/dev/Using-DGPs.ipynb`). Unfitted DGPs are fitted lazily on first
   `generate(X)` (`DGP.is_fitted` is respected).
 - **`fit` signature change** for the causal defect family:
@@ -542,7 +580,7 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   ``UniformInstanceAttributeSampling``, which now delegates to it
   (bit-identical values).
 
-- **New DGP backend `GcmSCMDGP` (dowhy extra)**: plug an externally built
+- **New DGP backend `GcmDGP` (dowhy extra)**: plug an externally built
   `dowhy.gcm.StructuralCausalModel` into badgers — mechanism fitting is
   delegated to `gcm.fit`, sampling and interventions run on the generic
   protocol with caller-provided rngs. Supports `AdditiveNoiseModel`
@@ -552,7 +590,7 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   nodes with numeric-encoded classes). Cascade composition is delegated
   to the mechanism's own `evaluate(parents, noise)` via the DGP's
   `structural` hook — badgers draws the noise, dowhy owns the math.
-- **New DGP backend `PyMCSCMDGP` (pymc extra)**: plug a user-built PyMC
+- **New DGP backend `PymcDGP` (pymc extra)**: plug a user-built PyMC
   causal model into badgers — structural nodes are observed RVs whose
   distribution parameters carry the structural functions; mechanism
   fitting is one joint `pm.sample` (full posterior kept), sampling and
@@ -582,12 +620,12 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   Cascades compose each node through the `structural(node,
   parent_values, rng, n)` hook (default: the additive composition
   `response + draw_noise`; backends with non-additive mechanisms
-  override it — `GcmSCMDGP` delegates to dowhy's `evaluate`).
+  override it — `GcmDGP` delegates to dowhy's `evaluate`).
 - **`pick_parameters` hook** (`DGPMixin`): called once at the top of the
   generic `sample`/`intervene` cascades; returns the DGP instance whose
   mechanisms drive the batch (ONE coherent parameter set per call).
   Default: `self` (deterministic backends fit exactly one parameter set).
-  `PyMCSCMDGP` overrides it to pin ONE coherent posterior draw from the
+  `PymcDGP` overrides it to pin ONE coherent posterior draw from the
   caller's rng
   (a `_ParameterDrawView`): each cascade evaluates one coherent
   parameterization; the carrier itself evaluates draw 0. Posterior draws
@@ -618,7 +656,7 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   retention).
 - **`CausalOutlierPropagationGenerator` now propagates through the shared
   DGP machinery** (internal change): the hand-rolled per-call lstsq
-  forward pass is replaced by a fitted DGP (`GcmSCMDGP` from a dowhy-gcm
+  forward pass is replaced by a fitted DGP (`GcmDGP` from a dowhy-gcm
   SCM) +
   `dgp.intervene(outliers, perturbation_nodes, rng=...)` — uniform Pearl
   surgery semantics with the other causal generators. Behavior note: a
@@ -634,7 +672,7 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   with `any`/`all` propagation, optional observation-graph derivation).
 - **`pymc` optional extra** (renamed from `causal`; `pip install
   "badgers[pymc]"`) — only needed for building the PyMC SCM passed to
-  `PyMCSCMDGP`.
+  `PymcDGP`.
 
 - **`TopQuantileSelector`** preset (`badgers.core.selectors`): selects rows at
   or above the ``quantile`` of a column — self mode (own column) or driver
@@ -670,9 +708,9 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   tutorial/dev notebooks use plain matplotlib for visualizations.
 - **`OlsDGP`, `DowhyGcmDGP` and `PyMCDGP` DGP backends are removed.**
   The only DGP backends are now the two SCM adapters
-  (`badgers.core.dgp.backends.GcmSCMDGP` and `PyMCSCMDGP`): build the
+  (`badgers.core.dgp.backends.GcmDGP` and `PymcDGP`): build the
   structural causal model with the wrapped library (dowhy-gcm or PyMC),
-  then wrap it — `GcmSCMDGP(scm)` / `PyMCSCMDGP(pymc_model)`. See
+  then wrap it — `GcmDGP(scm)` / `PymcDGP(pymc_model)`. See
   `docs/tutorials/dev/Using-DGPs.ipynb`.
 - **`edits.rebuild` and `edits.reversed_graph` are removed** (and with
   them `CausalGenerator.rebuild_with_graph`). Re-estimation after a
@@ -705,7 +743,7 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   missing).** There is no implicit default backend: every causal defect
   generator raises when no `dgp=` is supplied to the
   `CausalGenerator` constructor. Build a DGP from the library of choice
-  (dowhy-gcm or PyMC) and wrap it with `GcmSCMDGP`/`PyMCSCMDGP`.
+  (dowhy-gcm or PyMC) and wrap it with `GcmDGP`/`PymcDGP`.
 - Drift tutorials and dev notebooks: extensive fixes — collapsed summary
   tables rebuilt, garbled prose fixed, one seeded rng per notebook
   (``gen = Generator()`` naming, ``seed = 0``, no global ``np.random``),
