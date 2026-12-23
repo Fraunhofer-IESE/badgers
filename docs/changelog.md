@@ -2,9 +2,10 @@
 
 See https://github.com/Fraunhofer-IESE/badgers/releases
 
-## Unreleased
+## v0.2.0 (2026-12-23)
 
 ### Changed (breaking)
+
 
 - **DGP backend protocol is a whole-graph contract** (ADR-008) — a backend
   is a whole-graph causal engine behind `fit(X)` / `sample(rng, n)` /
@@ -76,6 +77,7 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
 
 ### Added
 
+
 - **Uniform deficit-label accessor** — `get_deficit_labels()` on every
   generator (via `badgers.core.base.GeneratorMixin`): returns the
   family-consistent labels of the last `generate()` output without
@@ -91,21 +93,6 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   per-cell mask, `True` = cell replaced by NaN). The causal variants keep
   their existing getters.
 
-### Fixed
-
-- **MNAR missingness direction** — `_mnar_weights` now normalizes forward
-  (`(X - X.min) / range`), matching the documented semantics: HIGH values of
-  a column are the more likely to be missing (previously the normalization
-  was reversed, making low values the more likely to be missing).
-  Constant columns now get uniform missingness weights (scale 1.0 fallback)
-  in both the MAR and MNAR mechanisms instead of raising a
-  `FloatingPointError` on the 0/0 division.
-- **`ExactCountSelector` at `rate=1.0`** — asking for exactly all rows with
-  weighted sampling no longer raises
-  (`ValueError: Fewer non-zero entries in p than size` from
-  `numpy.random.Generator.choice`); all rows are returned directly.
-
-### Added
 
 - **`UndersamplingGenerator`** (in `badgers.generators.tabular_data.imbalance`)
   — a row-removing imbalance generator: `generate(X, selector=None)` removes
@@ -124,7 +111,7 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
 - **`ConstantMultiplicitySelector(k)`** — a `MultiplicitiesSelector` that assigns
   every row multiplicity `k`.
 - **`SelectedRowsMultiplicitySelector(selector, k)`** — a `MultiplicitiesSelector` that assigns
-  multiplicity `k` to the rows where `mask` is `True` (a `(n,)` bool array or
+  multiplicity `k` to the rows where `selector(X)` is `True` (a `(n,)` bool array or
   a callable on `X`) and multiplicity 1 to the rest.
 - **`OutlierSamplingGenerator`** (in
   `badgers.generators.tabular_data.outliers.sampling`) — the generic
@@ -167,37 +154,23 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   volumes (uniform over the qualifying space). Deterministic
   for a fixed `rng` seed.
 
-### Changed
+### Fixed
 
-- **Architecture documentation restructured.** The monolithic
-  `docs/architecture.md` is now a short index over `docs/architecture/`
-  (system context, building blocks, runtime scenarios, quality goals, causal
-  design) plus a decision log in `docs/architecture/adr/`. The layering is
-  additionally enforced by `import-linter` contracts in `pyproject.toml`
-  (`lint-imports`), which now runs in CI and in `tox`.
-- **The imbalance API is split into under- and oversampling (breaking).**
-  Imbalance is no longer a single score-driven resampler. Deficit-based row
-  removal lives in `UndersamplingGenerator` (a deficit `Selector` decides
-  which rows are dropped); row duplication lives in
-  `OversamplingGenerator` (a per-row multiplicity selector decides how many
-  copies of each row survive). Oversampling input validation rejects
-  fractional values in `(0, 1)` ("looks like a deficit Selector"), zeros
-  ("row dropped"), negative values ("must be >= 1"), and non-integer
-  multiplicities ("not supported").
-- **The non-causal outlier generators collapsed into a single generic
-  `OutlierSamplingGenerator` (breaking).** It mirrors the causal
-  `CausalOutlierPropagationGenerator`'s contract: a REQUIRED `selector`
-  (owns the outlier count and the perturbed targets) plus a pluggable
-  `out_of_distribution_sampler` (an `OutOfDistributionSampler` instance from
-  `badgers.core.sampling`, or its registry name as a string, default
-  `"zscore"`). The former strategy-specific generators are now samplers:
-  `ZScoreSampler` (`"zscore"`), `HypersphereSampler` (`"hypersphere"`),
-  `UniformOutOfDistributionSampler` (`"uniform"`),
-  `IndependentHistogramSampler` (`"independent_histogram"`),
-  `JointHistogramSampler` (`"histogram"`), and `KernelDensitySampler`
-  (`"low_density"`).
+
+- **MNAR missingness direction** — `_mnar_weights` now normalizes forward
+  (`(X - X.min) / range`), matching the documented semantics: HIGH values of
+  a column are the more likely to be missing (previously the normalization
+  was reversed, making low values the more likely to be missing).
+  Constant columns now get uniform missingness weights (scale 1.0 fallback)
+  in both the MAR and MNAR mechanisms instead of raising a
+  `FloatingPointError` on the 0/0 division.
+- **`ExactCountSelector` at `rate=1.0`** — asking for exactly all rows with
+  weighted sampling no longer raises
+  (`ValueError: Fewer non-zero entries in p than size` from
+  `numpy.random.Generator.choice`); all rows are returned directly.
 
 ### Removed
+
 
 - **`RandomSamplingClassesGenerator`** — replaced by
   `UndersamplingGenerator` (with a `ClassSelector`) and
