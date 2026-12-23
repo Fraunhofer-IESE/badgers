@@ -242,8 +242,11 @@ and graph generators.
 deficit, with the value-free and value-driven presets (Always, Bernoulli, ExactCount,
 TopQuantile, Class, Proportional). Presets differ along two independent axes per SYS1
 [Q8](../SYS1/SYS1-DOMAIN.md#9-open-questions) — decision source (value-blind vs
-value-driven) and decision granularity (row-uniform vs per-column); realization rule
-`rng.random(n) < spec`.
+value-driven; the modules keep the historical names `value_free`/`value_driven`) and
+decision granularity (row-uniform vs per-column); realization rule
+`rng.random(n) < spec`. A SECOND contract family lives alongside: per-row
+**multiplicities** (integer counts `>= 1` over the rows, returned as-is, no
+realization) in the `multiplicities` module, consumed by `OversamplingGenerator`.
 
 **Interfaces:**
 - Input: `X`, target column positions, selector's own RNG ([FR-SEL-01](../SYS2/SYS2-REQUIREMENTS.md#33-unified-selector-contract-syf-sel)…04)
