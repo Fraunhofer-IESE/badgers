@@ -1,23 +1,23 @@
 """Backend modules for the DGP protocol.
 
 The backend adapters for externally built causal models
-(``GcmSCMDGP`` for ``dowhy.gcm.StructuralCausalModel`` objects,
-``PyMCSCMDGP`` for user-built PyMC models) are imported LAZILY
+(``GcmDGP`` for ``dowhy.gcm.StructuralCausalModel`` objects,
+``PymcDGP`` for user-built PyMC models) are imported LAZILY
 (PEP 562 ``__getattr__`` below) so that importing the core never pulls
 their dependencies — the import-hygiene test
 (``tests/core/test_import_hygiene.py``) pins that guarantee.
 
-- ``GcmSCMDGP`` (lazy, in ``gcm_scm.py``): adapter for externally built
+- ``GcmDGP`` (lazy, in ``gcm.py``): adapter for externally built
   ``dowhy.gcm.StructuralCausalModel`` objects (custom mechanisms
   included); needs the ``dowhy`` extra.
-- ``PyMCSCMDGP`` (lazy, in ``pymc_scm.py``): adapter for user-built
+- ``PymcDGP`` (lazy, in ``pymc.py``): adapter for user-built
   PyMC causal models (one ``pm.Model``, full posterior); needs the
   ``pymc`` extra.
 """
 
 _LAZY = {
-    "GcmSCMDGP": "badgers.core.dgp.backends.gcm_scm",
-    "PyMCSCMDGP": "badgers.core.dgp.backends.pymc_scm",
+    "GcmDGP": "badgers.core.dgp.backends.gcm",
+    "PymcDGP": "badgers.core.dgp.backends.pymc",
 }
 
 

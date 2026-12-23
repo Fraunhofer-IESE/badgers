@@ -44,29 +44,21 @@ so that specifications/requirements can be derived directly from them.
     tracks the uniform getter for every family; adding `get_noise_labels()` now would only add a
     third convention.
 
-## 2. MCAR / MAR / MNAR are selection mechanisms — refactor onto selectors
+## 2. MCAR / MAR / MNAR are selection mechanisms — refactor onto selectors ✅ DONE (WP-10, Option 1)
 
-- **Current**
-  ([missingness/missingness.py](badgers/generators/tabular_data/missingness/missingness.py)):
-  `MissingCompletelyAtRandom`, `DummyMissingAtRandom`, `DummyMissingNotAtRandom` each hard-code its
-  mechanism (internally built `ExactCountSelector` + weights callables `_mar_weights` /
-  `_mnar_weights`). The mechanism↔selector mapping already exists in the causal missingness
-  generator docstring: `BernoulliSelector` = MCAR (value-blind),
-  `TopQuantileSelector` driver-mode = MAR (probability driven by ANOTHER column), self-mode = MNAR
-  (probability grows with the OWN value).
-- **Target**: one selector-driven missingness mechanism where MCAR, MAR and MNAR become selector
-  configurations/presets (value-blind / driver-column / self-value coupling).
-- **Acceptance criteria**:
-  - The three mechanisms are reproducible as selector configurations with the same statistical
-    semantics (which cells can go NaN, and the coupling direction).
-  - The dummy MAR driver draw (a random OTHER column per column, legacy RNG call order) is either
-    expressible in the selector contract or replaced by an explicit driver-column parameter.
-  - Deficit bookkeeping unchanged: `missing_values_indices_` + NaN writing stay generator-side.
-- **Open decisions**:
-  - What to do with the three dummy generators (specific cases): keep / remove / keep as
-    deprecated aliases once the selector-based generator covers them.
-  - Exact-count vs iid-rate semantics for MCAR; how `percentage_missing` maps onto the selector
-    presets' intensity knobs (`rate`, `quantile`, ...).
+- **Decision (2026-12-22, Option 1 full unification, no backward compatibility)**:
+  - `SelectorBasedMissingValueGenerator` is the unified generator: any callable
+    `selector(X) -> {column: bool-mask}` decides which cells become NaN
+    ([missingness.py](badgers/generators/tabular_data/missingness/missingness.py)).
+  - The three presets map onto the selector layer: `MissingCompletelyAtRandom` (value-blind
+    `ExactCountSelector`, exact-count default per SYS1 Q6), `MissingAtRandom`
+    (`reference_columns={target: reference}`, explicit per SYS1 Q6 — the legacy random-other-column
+    draw is NOT carried over), `MissingNotAtRandom` (self-value weights `_mnar_weights`).
+  - `DummyMissingAtRandom` / `DummyMissingNotAtRandom` are REMOVED (breaking; migration note in
+    the changelog).
+  - Deficit bookkeeping unchanged: `missing_values_indices_` + `missing_labels_` stay
+    generator-side.
+- ~~Open decisions~~: resolved — see SYS1 Q6 (closed) and the changelog Unreleased entry.
 
 ## 3. `RandomSamplingFeaturesGenerator` must use a selector ✅ DONE
 

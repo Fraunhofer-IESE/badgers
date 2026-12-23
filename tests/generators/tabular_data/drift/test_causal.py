@@ -1,4 +1,4 @@
-"""Tests for CausalDriftGenerator (delta propagation semantics).
+﻿"""Tests for CausalDriftGenerator (delta propagation semantics).
 
 Drift semantics: a single deterministic shift (applied to every affected
 row) at the perturbation node, propagated to the descendants as a
@@ -9,7 +9,7 @@ own exogenous noise is preserved exactly.
 import numpy as np
 import pytest
 
-from badgers.core.dgp import DGPMixin
+from badgers.core.dgp.base import DGP
 from badgers.core.selectors import AlwaysSelector, BernoulliSelector
 from badgers.generators.tabular_data.drift.causal import CausalDriftGenerator
 
@@ -88,12 +88,12 @@ def test_generate__drift_propagates_recompute(chain_data, make_gcm_dgp):
     dB = Xt[:, 1] - X_orig[:, 1]
     dC = Xt[:, 2] - X_orig[:, 2]
     dY_det = (
-        gen.dgp.response("Y", Xt[:, [0]])
-        - gen.dgp.response("Y", X_orig[:, [0]])
+        gen.dgp._response("Y", Xt[:, [0]])
+        - gen.dgp._response("Y", X_orig[:, [0]])
     )
     dZ_det = (
-        gen.dgp.response("Z", Xt[:, [1]])
-        - gen.dgp.response("Z", X_orig[:, [1]])
+        gen.dgp._response("Z", Xt[:, [1]])
+        - gen.dgp._response("Z", X_orig[:, [1]])
     )
     # Fresh-noise residual is zero-mean: the deterministic shift comes
     # through exactly in expectation.
@@ -283,7 +283,7 @@ def test_generate__selector_gates_rows_bit_exactly(chain_data, make_gcm_dgp):
     np.testing.assert_array_equal(Xt[~labels], X_orig[~labels])
 
 
-class _NoiselessChainDGP(DGPMixin):
+class _NoiselessChainDGP(DGP):
     """Deterministic 3-node chain X->Y->Z with Y = 2 X, Z = 0.5 Y, no
     noise (the GCM backend cannot express a world with a constant node:
     the regression fit would be degenerate)."""
@@ -301,13 +301,13 @@ class _NoiselessChainDGP(DGPMixin):
     def is_fitted(self):
         return self._fitted
 
-    def response(self, node, parent_values):
+    def _response(self, node, parent_values):
         parents = list(self.graph.predecessors(node))
         coefs = np.array([self._beta[node][p] for p in parents])
         return parent_values @ coefs
 
-    def draw_noise(self, node, rng, n):
-        return np.zeros(n)
+    def _structural(self, node, parent_values, rng, n):
+        return self._response(node, parent_values)
 
 
 def test_generate__constant_column_uses_unit_scale():
@@ -337,3 +337,4 @@ def test_generate__constant_column_uses_unit_scale():
     np.testing.assert_array_equal(Xt[:, 0], before[:, 0])
     labels = gen.get_drift_labels()
     assert labels.all()
+

@@ -4,7 +4,7 @@ import networkx as nx
 import numpy as np
 import pytest
 
-from badgers.core.dgp.backends.gcm_scm import GcmSCMDGP
+from badgers.core.dgp.backends.gcm import GcmDGP
 from badgers.core.sampling import (
     IndependentHistogramSampler,
     JointHistogramSampler,
@@ -63,23 +63,23 @@ def _generate_linear_data(graph, n_samples, rng, coefficients=None,
 
 
 def _world(graph, X, column_mapping=None):
-    """Build a fitted ``GcmSCMDGP`` world for a test graph (linear ANM SCM
+    """Build a fitted ``GcmDGP`` world for a test graph (linear ANM SCM
     via the shared conftest helper)."""
     pytest.importorskip("dowhy.gcm")
     from tests.conftest import make_gcm_scm
 
     if column_mapping is None:
         column_mapping = {n: i for i, n in enumerate(sorted(graph.nodes))}
-    return GcmSCMDGP(make_gcm_scm(graph), column_mapping).fit(X)
+    return GcmDGP(make_gcm_scm(graph), column_mapping).fit(X)
 
 
 def _dgp_shell(graph, column_mapping=None):
-    """An UNFITTED ``GcmSCMDGP`` over a bare graph carrier: validation-error
+    """An UNFITTED ``GcmDGP`` over a bare graph carrier: validation-error
     tests never fit it, so no mechanisms are needed. An explicitly given
-    column_mapping is attached AFTER construction (GcmSCMDGP validates a
+    column_mapping is attached AFTER construction (GcmDGP validates a
     mapping it is handed, which would preempt the generator-level mapping
     validation these tests pin)."""
-    dgp = GcmSCMDGP(SimpleNamespace(graph=graph))
+    dgp = GcmDGP(SimpleNamespace(graph=graph))
     if column_mapping is not None:
         dgp.column_mapping = column_mapping
     return dgp
@@ -362,21 +362,19 @@ def test_generate__non_root_perturbation_do_style(rng):
     assert np.all(np.abs(outlier_rows[:, 2] - mean_T) > 0)
 
 
-def test_generate__out_of_distribution_sampler_string(rng):
-    """out_of_distribution_sampler as a string should be resolved via create_out_of_distribution_sampler."""
+def test_generate__out_of_distribution_sampler_string_rejected(rng):
+    """out_of_distribution_sampler must not be a string (instances only)."""
     graph = nx.DiGraph()
     graph.add_edges_from([("X", "Y")])
     X, column_mapping = _generate_linear_data(graph, n_samples=100, rng=rng)
 
     generator = CausalOutlierPropagationGenerator(random_generator=rng, dgp=_world(graph, X, column_mapping))
-    Xt = generator.generate(
-        X,
-        CountSelector([0], count=3, rng=rng),
-        out_of_distribution_sampler="hypersphere",
-    )
-
-    assert Xt.shape == (103, 2)
-    assert np.allclose(Xt[:100], X)
+    with pytest.raises(ValueError, match="OutOfDistributionSampler instance or None"):
+        generator.generate(
+            X,
+            CountSelector([0], count=3, rng=rng),
+            out_of_distribution_sampler="hypersphere",
+        )
 
 
 def test_generate__out_of_distribution_sampler_instance(rng):
@@ -437,13 +435,13 @@ def test_generate__per_cell_pinning_partial_selection(rng):
     only_x = 101
     assert abs(Xt[only_x, 0] - X[:, 0].mean()) > 3.0 * stds[0]
     pred_y = float(
-        generator.dgp.response("Y", Xt[only_x:only_x + 1, [0]])[0])
+        generator.dgp._response("Y", Xt[only_x:only_x + 1, [0]])[0])
     assert abs(Xt[only_x, 1] - pred_y) < 0.5
     assert abs(Xt[only_x, 1] - X[:, 1].mean()) < 3.0 * stds[1]
 
 
 def test_generate__invalid_out_of_distribution_sampler_type_raises(rng):
-    """Should raise ValueError if out_of_distribution_sampler is not an OutOfDistributionSampler or str."""
+    """Should raise ValueError if out_of_distribution_sampler is not an OutOfDistributionSampler or None."""
     graph = nx.DiGraph()
     graph.add_edges_from([("X", "Y")])
     X = rng.normal(size=(10, 2))

@@ -8,8 +8,8 @@ from benchmarks.scenarios.tabular import (
 )
 from badgers.core.selectors import ClassSelector, ProportionalSelector
 from badgers.generators.tabular_data.imbalance import (
-    ConstantMultiplicity,
-    MaskedMultiplicity,
+    ConstantMultiplicitySelector,
+    SelectedRowsMultiplicitySelector,
     OversamplingGenerator,
     UndersamplingGenerator,
 )
@@ -40,7 +40,7 @@ register(GeneratorBenchmark(
     name="OversamplingConstant",
     module_path="tabular_data.imbalance",
     default_params={
-        "selector": ConstantMultiplicity(3),
+        "selector": ConstantMultiplicitySelector(3),
     },
     scenarios=[SCENARIO_SMALL_BLOBS],
 ))
@@ -50,7 +50,7 @@ register(GeneratorBenchmark(
     name="OversamplingMasked",
     module_path="tabular_data.imbalance",
     default_params={
-        "selector": MaskedMultiplicity(lambda X: X[:, 0] < 5, multiplicity=3),
+        "selector": SelectedRowsMultiplicitySelector(lambda X: X[:, 0] < 5, multiplicity=3),
     },
     scenarios=[SCENARIO_SMALL_BLOBS],
 ))

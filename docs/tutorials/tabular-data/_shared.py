@@ -115,11 +115,18 @@ def plot_missing(X, cls, Xt):
     return fig, axes
 
 
-def plot_noise(X, cls, Xt):
-    """Scatter plots of the original and the transformed data."""
+def plot_noise(X, cls, Xt, cls_Xt=None):
+    """Scatter plots of the original and the transformed data.
+
+    cls_Xt is the class vector of the transformed data; it defaults to
+    cls and only differs for label-noise transformations, where the
+    target column itself is corrupted.
+    """
+    if cls_Xt is None:
+        cls_Xt = cls
     fig, axes = plt.subplots(1, 2, sharex=True, sharey=True, figsize=(8, 4))
     axes[0].scatter(X[:, 0], X[:, 1], c=cls, cmap="tab10", s=15)
-    axes[1].scatter(Xt[:, 0], Xt[:, 1], c=cls, cmap="tab10", s=15)
+    axes[1].scatter(Xt[:, 0], Xt[:, 1], c=cls_Xt, cmap="tab10", s=15)
     axes[0].set_title("Original")
     axes[1].set_title("Transformed")
     return fig, axes

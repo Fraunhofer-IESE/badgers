@@ -17,11 +17,9 @@ badgers/
 │   ├── decorators/                # preprocess_inputs for tabular and time-series inputs
 │   ├── selectors/                 # WHICH rows get a deficit (value-free / value-driven presets)
 │   └── dgp/                       # HOW a causal model propagates a deficit
-│       ├── protocol.py            # DGP protocol: fit_node / response / draw_noise
-│       ├── base.py                # DGPMixin — generic sample / intervene / structural
-│       ├── views.py               # read-only structural views
-│       ├── edits.py               # structure edits as free functions
-│       └── backends/              # GcmSCMDGP, PyMCSCMDGP (lazy imports)
+│       ├── base.py                # ONE base class DGP: fit / sample / intervene
+│       │                          #   (whole graph; the cascade walk is built in)
+│       └── backends/              # GcmDGP, PymcDGP (lazy imports)
 │
 └── generators/                    # concrete deficits, grouped by modality
     ├── tabular_data/
@@ -46,8 +44,8 @@ Dependencies point **downward only**. A block may use the blocks below it and no
 ```mermaid
 flowchart TD
     gen["badgers.generators<br/>concrete deficits"]
-    backends["badgers.core.dgp.backends<br/>GcmSCMDGP · PyMCSCMDGP"]
-    dgp["badgers.core.dgp<br/>DGP protocol · DGPMixin · edits"]
+    backends["badgers.core.dgp.backends<br/>GcmDGP · PymcDGP"]
+    dgp["badgers.core.dgp<br/>DGP protocol (backends injected)"]
     sel["badgers.core.selectors<br/>which rows"]
     utils["badgers.core.utils · base · causal_graph<br/>foundation"]
 
@@ -75,7 +73,7 @@ of them, not a reimplementation.
 | `GeneratorMixin.generate(X, **params) -> Xt` | `badgers.core.base` | What does a generator look like? |
 | `Selector = Callable[[X, targets], dict[int, spec]]` | `badgers.core.selectors` | *Which* rows get the deficit? |
 | `Sampler.sample(rng, X, columns, n)` | `badgers.core.sampling` | *What values* replace them? |
-| `DGP.fit_node / response / draw_noise` | `badgers.core.dgp` | How does a causal model *propagate* it? |
+| `DGP.fit / sample / intervene` | `badgers.core.dgp` | How does a causal model *propagate* it? |
 
 ### `GeneratorMixin`
 
@@ -89,6 +87,13 @@ class GeneratorMixin:
 One method, one return value. Target-like data lives *inside* `X` (as a column, or as a graph
 attribute) rather than being passed separately — this is what lets the same `Pipeline` chain
 tabular, time-series and graph generators.
+
+For tabular generators the contract is **container-agnostic in, `np.ndarray` out**:
+`X` may be a pandas DataFrame, Series, list or numpy array (validated and converted by
+`badgers.core.decorators.tabular_data.preprocess_inputs`), but `Xt` is always returned
+as a numpy array. Column names, index and dtypes are not preserved; mixed-dtype
+DataFrames are upcast by `DataFrame.values`. Handle re-wrapping yourself if you need a
+DataFrame (or column labels) after generation.
 
 ### `Selector`
 
@@ -110,9 +115,10 @@ signature alone.
 ### `Sampler`
 
 Out-of-distribution value synthesis is owned by `badgers.core.sampling`, not by the generators.
-`OutlierSamplingGenerator` resolves a registry name at `generate()` time via
-`create_out_of_distribution_sampler`. Adding a strategy means adding a sampler, not a
-generator. See [ADR-6](adr/0006-shared-ood-samplers.md).
+`OutlierSamplingGenerator` takes a sampler **instance** as a `generate()` parameter (`None`
+defaults to `ZScoreSampler()`); the `create_out_of_distribution_sampler` factories are
+construction helpers, never called by a generator. Adding a strategy means adding a sampler, not
+a generator. See [ADR-6](adr/0006-shared-ood-samplers.md).
 
 ### `DGP`
 

@@ -2,23 +2,97 @@
 
 See https://github.com/Fraunhofer-IESE/badgers/releases
 
-## Unreleased
+## v0.2.0 (2026-12-23)
 
-### Fixed
+### Changed (breaking)
 
-- **MNAR missingness direction** — `_mnar_weights` now normalizes forward
-  (`(X - X.min) / range`), matching the documented semantics: HIGH values of
-  a column are the more likely to be missing (previously the normalization
-  was reversed, making low values the more likely to be missing).
-  Constant columns now get uniform missingness weights (scale 1.0 fallback)
-  in both the MAR and MNAR mechanisms instead of raising a
-  `FloatingPointError` on the 0/0 division.
-- **`ExactCountSelector` at `rate=1.0`** — asking for exactly all rows with
-  weighted sampling no longer raises
-  (`ValueError: Fewer non-zero entries in p than size` from
-  `numpy.random.Generator.choice`); all rows are returned directly.
+
+- **DGP backend protocol is a whole-graph contract** (ADR-008) — a backend
+  is a whole-graph causal engine behind `fit(X)` / `sample(rng, n)` /
+  `intervene(rows, nodes, values, rng)` plus `graph` and `column_mapping`.
+  The per-node verbs (`fit_node`, `response`, `draw_noise`, `structural`)
+  and the `pick_parameters` hook leave the public protocol; per-node
+  decomposition, noise drawing, batching and NaN handling become
+  backend-private implementation detail. `DGPMixin` (the generic cascade
+  algebra in `badgers.core.dgp.base`) is removed — backends own their
+  cascades inside the single base class `badgers.core.dgp.base.DGP`.
+  Consequences:
+  - `GcmDGP` and `PymcDGP` implement the whole-graph verbs natively;
+    PyMC resolves its ONE coherent posterior draw inside each
+    `sample`/`intervene` call (from the caller's rng) instead of through
+    the removed `pick_parameters` hook.
+- **Removed the pure-NumPy shipped backend `LinearGaussianDGP`**
+  (`badgers.core.dgp.linear_gaussian`): badgers owns NO causal mechanism of
+  its own — every fitted mechanism belongs to a backend. There is no
+  default backend; causal generators REQUIRE an injected `dgp=...` (for
+  example `GcmDGP`, `PymcDGP`).
+- **Dropped the planned pgmpy backend** (`PgmpyDGP` was never shipped):
+  a six-strategy benchmark (`benchmarks/generators/tabular_data/
+  _causal_backends.py`, same graph and interventions per backend) shows
+  pgmpy's `simulate(do=...)` has no vectorized path for per-row pinned
+  values — the per-row do-loop is ~555x the cascade algebra, and the
+  adapter would have to reimplement the algebra on pgmpy's CPD math to
+  match it. The shipped backends are `GcmDGP` (dowhy extra) and
+  `PymcDGP` (pymc extra); a pgmpy strategy is kept in the benchmark
+  as a cross-backend semantics reference only (ADR-008 amendment
+  2026-12-22).
+- **Removed the structure-edit vocabulary** (`badgers.core.dgp.edits`:
+  `scale_edge` / `remove_edge` / `add_edge_contribution` / `exogenize` /
+  `set_form`, and the private view layer in `badgers.core.dgp.views`):
+  nothing in the library consumes it today, and badgers owns no causal
+  mechanism for it to manipulate. Structural modification of a fitted SCM
+  is the BACKEND's job — build the modified SCM with the wrapped library's
+  own API, fit it, and wrap it again. A structure-edit vocabulary may be
+  reintroduced only together with a concrete consumer (e.g.,
+  missingness-as-selectors).
+- **Out-of-distribution samplers are instances only** (SWE2-ADR-002) —
+  generators that accept an `out_of_distribution_sampler` parameter no longer
+  accept sampler *names* (strings). Pass a sampler instance
+  (`badgers.core.sampling`: `ZScoreSampler()`, `HypersphereSampler()`,
+  `UniformOODSampler()`, `IndependentHistogramSampler()`,
+  `JointHistogramSampler()`, `KernelDensitySampler()`, `TreeCellSampler()`)
+  or `None` for the `ZScoreSampler()` default; any other value raises
+  `ValueError`. The registry factories (`create_out_of_distribution_sampler`,
+  `create_within_distribution_sampler`) remain available as construction
+  helpers, but generators never call them.
+
+- **Missingness unified on the selector contract (WP-10, Option 1)** —
+  the dummy trio is reworked: `DummyMissingAtRandom` and
+  `DummyMissingNotAtRandom` are REMOVED, `MissingCompletelyAtRandom` keeps
+  its name and exact-count semantics, and two explicit presets replace the
+  dummies: `MissingAtRandom(reference_columns={target: reference}, ...)
+  .generate(X, percentage_missing=...)` (missingness of each target column
+  coupled to the values of its reference column; the legacy random-
+  other-column reference draw is not carried over) and
+  `MissingNotAtRandom(...)` (self-value coupling, same semantics as the
+  removed dummy). The unified generator is
+  `SelectorBasedMissingValueGenerator(selector)`: any callable
+  `selector(X) -> {column: bool-mask}` (e.g. `BernoulliSelector` for
+  i.i.d.-rate MCAR, `TopQuantileSelector` for quantile MAR/MNAR) decides
+  which cells become NaN; the presets are thin wrappers over it.
+  `MissingNotAtRandom.generate` still requires `percentage_missing`
+  explicitly. Migration: `DummyMissingAtRandom(rng)` ->
+  `MissingAtRandom(reference_columns=..., random_generator=rng)`;
+  `DummyMissingNotAtRandom(rng)` -> `MissingNotAtRandom(random_generator=rng)`.
 
 ### Added
+
+
+- **Uniform deficit-label accessor** — `get_deficit_labels()` on every
+  generator (via `badgers.core.base.GeneratorMixin`): returns the
+  family-consistent labels of the last `generate()` output without
+  depending on the family's getter name (per-row booleans for outliers,
+  noise, drift and imbalance; a per-cell boolean mask for missing values).
+  Raises `RuntimeError` with a clear message before the first
+  `generate()` call or for generator families that do not record labels.
+- **Labels for the remaining tabular families** — the non-causal generators
+  now record labels too, so label access is uniform across the five tabular
+  deficit families: `NoiseGenerator.get_noise_labels()` (per-row, `True` =
+  row received noise), `DriftGenerator.get_drift_labels()` (per-row, `True`
+  = row shifted) and `MissingValueGenerator.get_missing_labels()` (2-D
+  per-cell mask, `True` = cell replaced by NaN). The causal variants keep
+  their existing getters.
+
 
 - **`UndersamplingGenerator`** (in `badgers.generators.tabular_data.imbalance`)
   — a row-removing imbalance generator: `generate(X, selector=None)` removes
@@ -29,15 +103,15 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
 - **`OversamplingGenerator`** (in `badgers.generators.tabular_data.imbalance`)
   — a row-duplicating imbalance generator: `generate(X, selector=None)`
   duplicates rows according to per-row integer multiplicities
-  (`ConstantMultiplicity(k)`, `MaskedMultiplicity(mask, k)`, or a bare int /
+  (`ConstantMultiplicitySelector(k)`, `SelectedRowsMultiplicitySelector(selector, k)`, or a bare int /
   `(n,)` int array; all values must be `>= 1`). The output is a superset of
   the input — no row is ever dropped and the original order is preserved.
   `get_imbalance_labels()` returns a boolean array aligned with the input
   rows (`True` = row duplicated, i.e. multiplicity > 1).
-- **`ConstantMultiplicity(k)`** — a `MultiplicitiesSelector` that assigns
+- **`ConstantMultiplicitySelector(k)`** — a `MultiplicitiesSelector` that assigns
   every row multiplicity `k`.
-- **`MaskedMultiplicity(mask, k)`** — a `MultiplicitiesSelector` that assigns
-  multiplicity `k` to the rows where `mask` is `True` (a `(n,)` bool array or
+- **`SelectedRowsMultiplicitySelector(selector, k)`** — a `MultiplicitiesSelector` that assigns
+  multiplicity `k` to the rows where `selector(X)` is `True` (a `(n,)` bool array or
   a callable on `X`) and multiplicity 1 to the rest.
 - **`OutlierSamplingGenerator`** (in
   `badgers.generators.tabular_data.outliers.sampling`) — the generic
@@ -80,41 +154,27 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   volumes (uniform over the qualifying space). Deterministic
   for a fixed `rng` seed.
 
-### Changed
+### Fixed
 
-- **Architecture documentation restructured.** The monolithic
-  `docs/architecture.md` is now a short index over `docs/architecture/`
-  (system context, building blocks, runtime scenarios, quality goals, causal
-  design) plus a decision log in `docs/architecture/adr/`. The layering is
-  additionally enforced by `import-linter` contracts in `pyproject.toml`
-  (`lint-imports`), which now runs in CI and in `tox`.
-- **The imbalance API is split into under- and oversampling (breaking).**
-  Imbalance is no longer a single score-driven resampler. Deficit-based row
-  removal lives in `UndersamplingGenerator` (a deficit `Selector` decides
-  which rows are dropped); row duplication lives in
-  `OversamplingGenerator` (a per-row multiplicity selector decides how many
-  copies of each row survive). Oversampling input validation rejects
-  fractional values in `(0, 1)` ("looks like a deficit Selector"), zeros
-  ("row dropped"), negative values ("must be >= 1"), and non-integer
-  multiplicities ("not supported").
-- **The non-causal outlier generators collapsed into a single generic
-  `OutlierSamplingGenerator` (breaking).** It mirrors the causal
-  `CausalOutlierPropagationGenerator`'s contract: a REQUIRED `selector`
-  (owns the outlier count and the perturbed targets) plus a pluggable
-  `out_of_distribution_sampler` (an `OutOfDistributionSampler` instance from
-  `badgers.core.sampling`, or its registry name as a string, default
-  `"zscore"`). The former strategy-specific generators are now samplers:
-  `ZScoreSampler` (`"zscore"`), `HypersphereSampler` (`"hypersphere"`),
-  `UniformOutOfDistributionSampler` (`"uniform"`),
-  `IndependentHistogramSampler` (`"independent_histogram"`),
-  `JointHistogramSampler` (`"histogram"`), and `KernelDensitySampler`
-  (`"low_density"`).
+
+- **MNAR missingness direction** — `_mnar_weights` now normalizes forward
+  (`(X - X.min) / range`), matching the documented semantics: HIGH values of
+  a column are the more likely to be missing (previously the normalization
+  was reversed, making low values the more likely to be missing).
+  Constant columns now get uniform missingness weights (scale 1.0 fallback)
+  in both the MAR and MNAR mechanisms instead of raising a
+  `FloatingPointError` on the 0/0 division.
+- **`ExactCountSelector` at `rate=1.0`** — asking for exactly all rows with
+  weighted sampling no longer raises
+  (`ValueError: Fewer non-zero entries in p than size` from
+  `numpy.random.Generator.choice`); all rows are returned directly.
 
 ### Removed
 
+
 - **`RandomSamplingClassesGenerator`** — replaced by
   `UndersamplingGenerator` (with a `ClassSelector`) and
-  `OversamplingGenerator` (with a `MaskedMultiplicity`).
+  `OversamplingGenerator` (with a `SelectedRowsMultiplicitySelector`).
 - **`RandomSamplingTargetsGenerator`** — replaced by
   `UndersamplingGenerator` (score-driven deficit selectors such as
   `ProportionalSelector`) and `OversamplingGenerator`.
@@ -159,7 +219,7 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   ``BernoulliSelector``, ``ExactCountSelector``, ``TopQuantileSelector``,
   ``ClassSelector``, ``ProportionalSelector``. Variable names and the
   selector-side ``column_mapping`` are gone; read columns (``class_column``,
-  ``column``, ``driver``) are independent int positions. Value-free presets
+  ``column``, ``reference``) are independent int positions. Value-free presets
   return selection decisions (bool masks; ``AlwaysSelector``'s constant
   scalar ``1.0`` realizes to all-true); value-driven presets return ``[0, 1]``
   selection specs (float scalar or ``(n,)`` array) that generators realize with
@@ -253,7 +313,7 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   a causal generator accepts: the constructor is `CausalGenerator(random_generator=..., dgp=None)`
   and the only structure param anywhere on the generator is `dgp=` (or
   `use_dgp(dgp)`). The DGP carries `graph` and `column_mapping` itself —
-  build one with e.g. `dgp = GcmSCMDGP(scm).fit(X)` (see
+  build one with e.g. `dgp = GcmDGP(scm).fit(X)` (see
   `docs/tutorials/dev/Using-DGPs.ipynb`). Unfitted DGPs are fitted lazily on first
   `generate(X)` (`DGP.is_fitted` is respected).
 - **`fit` signature change** for the causal defect family:
@@ -324,7 +384,7 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
     (value-driven presets read the one `pos` and broadcast it).
   - `mechanism="observed", mechanism_cause=c, mechanism_rate=r` →
     `selector=TopQuantileSelector([pos...], column=pos, quantile=1-r,
-    driver=pos_c)` with `pos_c` the cause column's position from the
+    reference=pos_c)` with `pos_c` the cause column's position from the
     DGP's `column_mapping`.
   Intensity lives on the selector object: `rate` and `quantile` are now
   CONSTRUCTOR arguments of `BernoulliSelector`/`ExactCountSelector`/
@@ -512,7 +572,7 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   ``UniformInstanceAttributeSampling``, which now delegates to it
   (bit-identical values).
 
-- **New DGP backend `GcmSCMDGP` (dowhy extra)**: plug an externally built
+- **New DGP backend `GcmDGP` (dowhy extra)**: plug an externally built
   `dowhy.gcm.StructuralCausalModel` into badgers — mechanism fitting is
   delegated to `gcm.fit`, sampling and interventions run on the generic
   protocol with caller-provided rngs. Supports `AdditiveNoiseModel`
@@ -522,7 +582,7 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   nodes with numeric-encoded classes). Cascade composition is delegated
   to the mechanism's own `evaluate(parents, noise)` via the DGP's
   `structural` hook — badgers draws the noise, dowhy owns the math.
-- **New DGP backend `PyMCSCMDGP` (pymc extra)**: plug a user-built PyMC
+- **New DGP backend `PymcDGP` (pymc extra)**: plug a user-built PyMC
   causal model into badgers — structural nodes are observed RVs whose
   distribution parameters carry the structural functions; mechanism
   fitting is one joint `pm.sample` (full posterior kept), sampling and
@@ -552,12 +612,12 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   Cascades compose each node through the `structural(node,
   parent_values, rng, n)` hook (default: the additive composition
   `response + draw_noise`; backends with non-additive mechanisms
-  override it — `GcmSCMDGP` delegates to dowhy's `evaluate`).
+  override it — `GcmDGP` delegates to dowhy's `evaluate`).
 - **`pick_parameters` hook** (`DGPMixin`): called once at the top of the
   generic `sample`/`intervene` cascades; returns the DGP instance whose
   mechanisms drive the batch (ONE coherent parameter set per call).
   Default: `self` (deterministic backends fit exactly one parameter set).
-  `PyMCSCMDGP` overrides it to pin ONE coherent posterior draw from the
+  `PymcDGP` overrides it to pin ONE coherent posterior draw from the
   caller's rng
   (a `_ParameterDrawView`): each cascade evaluates one coherent
   parameterization; the carrier itself evaluates draw 0. Posterior draws
@@ -588,7 +648,7 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   retention).
 - **`CausalOutlierPropagationGenerator` now propagates through the shared
   DGP machinery** (internal change): the hand-rolled per-call lstsq
-  forward pass is replaced by a fitted DGP (`GcmSCMDGP` from a dowhy-gcm
+  forward pass is replaced by a fitted DGP (`GcmDGP` from a dowhy-gcm
   SCM) +
   `dgp.intervene(outliers, perturbation_nodes, rng=...)` — uniform Pearl
   surgery semantics with the other causal generators. Behavior note: a
@@ -604,11 +664,11 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   with `any`/`all` propagation, optional observation-graph derivation).
 - **`pymc` optional extra** (renamed from `causal`; `pip install
   "badgers[pymc]"`) — only needed for building the PyMC SCM passed to
-  `PyMCSCMDGP`.
+  `PymcDGP`.
 
 - **`TopQuantileSelector`** preset (`badgers.core.selectors`): selects rows at
-  or above the ``quantile`` of a column — self mode (own column) or driver
-  mode (a driver column, optionally broadcast to all selected variables).
+  or above the ``quantile`` of a column — self mode (own column) or reference
+  mode (a reference column, optionally broadcast to all selected variables).
   Deterministic (no rng); thresholds computed on the called rows or on a
   separate ``stats`` row set (for generators realizing expanded rows against
   the original columns' statistics). All intensity parameters are now
@@ -640,9 +700,9 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   tutorial/dev notebooks use plain matplotlib for visualizations.
 - **`OlsDGP`, `DowhyGcmDGP` and `PyMCDGP` DGP backends are removed.**
   The only DGP backends are now the two SCM adapters
-  (`badgers.core.dgp.backends.GcmSCMDGP` and `PyMCSCMDGP`): build the
+  (`badgers.core.dgp.backends.GcmDGP` and `PymcDGP`): build the
   structural causal model with the wrapped library (dowhy-gcm or PyMC),
-  then wrap it — `GcmSCMDGP(scm)` / `PyMCSCMDGP(pymc_model)`. See
+  then wrap it — `GcmDGP(scm)` / `PymcDGP(pymc_model)`. See
   `docs/tutorials/dev/Using-DGPs.ipynb`.
 - **`edits.rebuild` and `edits.reversed_graph` are removed** (and with
   them `CausalGenerator.rebuild_with_graph`). Re-estimation after a
@@ -675,7 +735,7 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   missing).** There is no implicit default backend: every causal defect
   generator raises when no `dgp=` is supplied to the
   `CausalGenerator` constructor. Build a DGP from the library of choice
-  (dowhy-gcm or PyMC) and wrap it with `GcmSCMDGP`/`PyMCSCMDGP`.
+  (dowhy-gcm or PyMC) and wrap it with `GcmDGP`/`PymcDGP`.
 - Drift tutorials and dev notebooks: extensive fixes — collapsed summary
   tables rebuilt, garbled prose fixed, one seeded rng per notebook
   (``gen = Generator()`` naming, ``seed = 0``, no global ``np.random``),

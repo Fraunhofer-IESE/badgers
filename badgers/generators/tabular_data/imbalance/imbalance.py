@@ -21,7 +21,7 @@ from badgers.core.base import GeneratorMixin
 from badgers.core.decorators.tabular_data import preprocess_inputs
 from badgers.core.selectors.base import get_selected_fields
 
-from .multiplicity import resolve_multiplicities
+from badgers.core.selectors.multiplicities import resolve_multiplicities
 
 
 class ImbalanceGenerator(GeneratorMixin):
@@ -114,11 +114,11 @@ default=None
     --------
     >>> import numpy as np
     >>> from badgers.generators.tabular_data.imbalance import (
-    ...     OversamplingGenerator, ConstantMultiplicity,
+    ...     OversamplingGenerator, ConstantMultiplicitySelector,
     ... )
     >>> gen = OversamplingGenerator(np.random.default_rng(0))
     >>> X = np.arange(6).reshape(3, 2)
-    >>> gen.generate(X, ConstantMultiplicity(2)).shape
+    >>> gen.generate(X, ConstantMultiplicitySelector(2)).shape
     (6, 2)
     """
 

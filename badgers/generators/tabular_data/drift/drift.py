@@ -21,6 +21,26 @@ class DriftGenerator(GeneratorMixin):
         :type random_generator: numpy.random.Generator
         """
         self.random_generator = random_generator
+        self.drift_labels_: np.ndarray | None = None
+
+    def get_drift_labels(self) -> np.ndarray:
+        """Per-row drift labels of the LAST generated output.
+
+        :return: A boolean array aligned with the rows of the last
+            generated features; ``True`` marks a row that was shifted
+            (the deficit), ``False`` an untouched row.
+        :raises RuntimeError: if ``generate()`` has not been called yet.
+        """
+        if self.drift_labels_ is None:
+            raise RuntimeError(
+                "no labels available: call generate() first "
+                "(the labels describe the LAST generated output)"
+            )
+        return self.drift_labels_
+
+    def _set_drift_labels(self, selected: np.ndarray):
+        """Record the row-level label vector of the last generate()."""
+        self.drift_labels_ = np.asarray(selected, dtype=bool)
 
     @abc.abstractmethod
     def generate(self, X, **params):
@@ -100,7 +120,9 @@ class RandomShiftGenerator(DriftGenerator):
         sign = np.broadcast_to(np.sign(shift_std), (X.shape[1],))
         shift = self.random_generator.normal(loc=0, scale=scale, size=X.shape[1]) * sign
         # add shift to the SELECTED rows only (masks computed on the un-mutated input)
-        rows = np.flatnonzero(get_selected_fields(X, selector, self.random_generator).any(axis=1))
+        selected = get_selected_fields(X, selector, self.random_generator).any(axis=1)
+        self._set_drift_labels(selected)
+        rows = np.flatnonzero(selected)
         Xt[rows] += shift
         # inverse transform
         return scaler.inverse_transform(Xt)
@@ -173,7 +195,9 @@ class FixedShiftGenerator(DriftGenerator):
         # Deterministic generator: realizing the selector's specs consumes an
         # rng, but the shift itself draws nothing.
         rng = self.random_generator
-        rows = np.flatnonzero(get_selected_fields(X, selector, rng).any(axis=1))
+        selected = get_selected_fields(X, selector, rng).any(axis=1)
+        self._set_drift_labels(selected)
+        rows = np.flatnonzero(selected)
         Xt[rows] += shifts
         # inverse transform
         return scaler.inverse_transform(Xt)
@@ -187,6 +211,11 @@ class RandomShiftClassesGenerator(DriftGenerator):
     Data are first standardized (mean = 0, var = 1); for each class value
     of the class column a random shift is drawn and added to the SELECTED rows
     of that class. The class data lives in a column of ``X``.
+
+    Naming convention (recorded decision, SYS1 Q3): a per-class variant of
+    a base generator is always named ``<Base>ClassesGenerator`` — this
+    class is the per-class counterpart of ``RandomShiftGenerator``: same
+    drift pipeline, but the shift magnitude is a per-class dict.
     """
 
     def __init__(self, random_generator):
@@ -240,6 +269,7 @@ class RandomShiftClassesGenerator(DriftGenerator):
                 "column): classes are columns of X."
             )
         selected = get_selected_fields(X, selector, self.random_generator).any(axis=1)
+        self._set_drift_labels(selected)
         if not selected.any():
             return X
         # the selector owns the class information: resolve the class column
@@ -376,6 +406,7 @@ class FixedShiftClassesGenerator(DriftGenerator):
         # rng, but the shift itself draws nothing.
         rng = self.random_generator
         selected = get_selected_fields(X, selector, rng).any(axis=1)
+        self._set_drift_labels(selected)
         if not selected.any():
             return X
         # the selector owns the class information: resolve the class column

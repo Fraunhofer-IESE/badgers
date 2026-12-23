@@ -34,6 +34,6 @@ Explicitly *not* optimised for, so that nobody "fixes" them:
 |---|---|
 | `generate(X, **params)` returns one object instead of `(X, y)` | Keeps `Pipeline` modality-agnostic; targets live inside `X`. |
 | Selectors have no base class and no registry | The contract is the call signature; a registry would add indirection for no gain. |
-| DGPs are immutable and rngless | Makes cascades reproducible and prevents hidden state; costs a `pick_parameters` hook. |
-| Structure edits are free functions, not DGP methods | Keeps the DGP protocol to one operation (`fit_node`); costs a slightly unusual API. |
+| DGPs are immutable and rngless | Makes cascades reproducible and prevents hidden state. |
+| No structure-edit vocabulary in core | Nothing consumes it today; reintroduce only with a consumer (e.g., missingness-as-selectors). |
 | `benchmarks/` lives outside the package | Guarantees the library can never depend on it (enforced by contract). |

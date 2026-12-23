@@ -1,6 +1,6 @@
 """Tests for the Selector protocol and the selector presets.
 
-The selector API is INDEX-ONLY: columns, drivers and class columns are
+The selector API is INDEX-ONLY: columns, reference and class columns are
 int positions into the array passed at call time; the presets return
 ``dict[int, spec]`` keyed by those positions. Variable-name and
 ``column_mapping`` based construction does not exist at the selector
@@ -22,6 +22,7 @@ from badgers.core.selectors import (
     ExactCountSelector,
     TopQuantileSelector,
     ClassSelector,
+    ClassBernoulliSelector,
     ProportionalSelector,
 )
 from badgers.core.selectors.base import (
@@ -317,11 +318,11 @@ class TestCountSelector:
 
 
 class TestTopQuantileSelector:
-    """Selects rows where the driver value is >= its quantile.
+    """Selects rows where the reference value is >= its quantile.
 
-    ``threshold = np.quantile(X[:, driver], quantile)``; a row is selected when
-    the driver value is ``>= threshold`` and the same mask is returned
-    under every target column. ``driver=None`` = self mode (the column's
+    ``threshold = np.quantile(X[:, reference], quantile)``; a row is selected when
+    the reference value is ``>= threshold`` and the same mask is returned
+    under every target column. ``reference=None`` = self mode (the column's
     own threshold).
     """
 
@@ -371,11 +372,11 @@ class TestTopQuantileSelector:
         np.testing.assert_array_equal(masks[2], expected)
         assert masks[1] is masks[2]
 
-    def test_driver_mode_read_column_broadcast(self):
-        # driver=1: the mask compares the DRIVER column's values against
+    def test_reference_mode_read_column_broadcast(self):
+        # reference=1: the mask compares the REFERENCE column's values against
         # its own threshold (read column 0 is then only a slot holder).
         selector = TopQuantileSelector(
-            [1, 2], column=0, quantile=0.8, driver=1
+            [1, 2], column=0, quantile=0.8, reference=1
         )
         X = _X(10, 3)
         masks = selector(X)
@@ -421,9 +422,9 @@ class TestTopQuantileSelector:
             TopQuantileSelector([], column=0, quantile=0.8)
 
     def test_repr_is_informative(self):
-        text = repr(TopQuantileSelector(0, column=0, quantile=0.8, driver=2))
+        text = repr(TopQuantileSelector(0, column=0, quantile=0.8, reference=2))
         assert "TopQuantileSelector" in text
-        assert "(0,)" in text and "driver=2" in text
+        assert "(0,)" in text and "reference=2" in text
 
 
 class TestAlwaysSelector:
@@ -608,6 +609,100 @@ class TestClassCountSelector:
         assert isinstance(
             ClassCountSelector([0], class_column=2, counts={0: 1},
                                rng=default_rng(0)), Selector)
+
+
+class TestClassBernoulliSelector:
+    """ClassBernoulliSelector: per-class i.i.d. Bernoulli rates."""
+
+    def _X_classes(self, n_per_class=100):
+        X = _X(2 * n_per_class)
+        X[:, 1] = np.repeat([0, 1], n_per_class).astype(float)
+        return X
+
+    def test_satisfies_protocol(self):
+        selector = ClassBernoulliSelector(
+            0, class_column=1, rates={0: 0.5}, rng=np.random.default_rng(0))
+        assert isinstance(selector, Selector)
+
+    def test_per_class_iid_rates(self):
+        """The core semantics: each row of class c flips independently with
+        rate rates[c] -- NOT a share of the total row count (unlike
+        ClassSelector)."""
+        n_per_class = 4_000
+        X = np.zeros((2 * n_per_class, 2))
+        X[:, 1] = np.repeat([0, 1], n_per_class).astype(float)
+        selector = ClassBernoulliSelector(
+            0, class_column=1, rates={0: 0.4, 1: 0.1},
+            rng=np.random.default_rng(0))
+        mask = selector(X)[0]
+        assert mask.dtype == bool and mask.shape == (len(X),)
+        assert abs(mask[X[:, 1] == 0].mean() - 0.4) < 0.02
+        assert abs(mask[X[:, 1] == 1].mean() - 0.1) < 0.02
+
+    def test_same_mask_under_every_target(self):
+        X = self._X_classes()
+        X = np.column_stack([X, np.zeros(len(X))])
+        selector = ClassBernoulliSelector(
+            (0, 2), class_column=1, rates={0: 1.0}, rng=np.random.default_rng(0))
+        out = selector(X)
+        assert set(out) == {0, 2}
+        assert np.array_equal(out[0], out[2])
+
+    def test_unlisted_classes_untouched(self):
+        X = self._X_classes()
+        selector = ClassBernoulliSelector(
+            0, class_column=1, rates={0: 1.0}, rng=np.random.default_rng(0))
+        mask = selector(X)[0]
+        assert mask[X[:, 1] == 0].all()
+        assert mask[X[:, 1] == 1].sum() == 0
+
+    def test_unknown_class_value_raises(self):
+        X = self._X_classes()
+        selector = ClassBernoulliSelector(
+            0, class_column=1, rates={7: 0.5}, rng=np.random.default_rng(0))
+        with pytest.raises(ValueError, match="not found in column"):
+            selector(X)
+
+    def test_rates_out_of_range_raise(self):
+        with pytest.raises(ValueError, match="rates"):
+            ClassBernoulliSelector(0, class_column=1, rates={0: 1.5},
+                                   rng=np.random.default_rng(0))
+        with pytest.raises(ValueError, match="rates"):
+            ClassBernoulliSelector(0, class_column=1, rates={0: -0.1},
+                                   rng=np.random.default_rng(0))
+
+    def test_non_dict_rates_raise(self):
+        with pytest.raises(ValueError, match="rates must be a dict"):
+            ClassBernoulliSelector(0, class_column=1, rates=0.5,
+                                   rng=np.random.default_rng(0))
+
+    def test_calling_without_rng_raises(self):
+        selector = ClassBernoulliSelector(0, class_column=1, rates={0: 0.5})
+        with pytest.raises(ValueError, match="random generator"):
+            selector(self._X_classes())
+
+    def test_non_int_class_column_raises(self):
+        with pytest.raises(ValueError, match="class_column must be an int"):
+            ClassBernoulliSelector(0, class_column="y", rates={0: 0.5})
+
+    def test_class_column_out_of_range_raises(self):
+        selector = ClassBernoulliSelector(0, class_column=99, rates={0: 0.5},
+                                          rng=np.random.default_rng(0))
+        with pytest.raises(ValueError, match="valid column position"):
+            selector(self._X_classes())
+
+    def test_int_keys_match_float_column(self):
+        """Plain-int keys match a float-encoded class column."""
+        X = self._X_classes()
+        selector = ClassBernoulliSelector(
+            0, class_column=1, rates={0: 1.0}, rng=np.random.default_rng(0))
+        mask = selector(X)[0]
+        assert mask[X[:, 1] == 0].all()
+
+    def test_repr_is_informative(self):
+        selector = ClassBernoulliSelector(0, class_column=1, rates={0: 0.5})
+        text = repr(selector)
+        assert "ClassBernoulliSelector" in text and "class_column=1" in text
 
 
 class TestProportionalSelector:
@@ -867,10 +962,10 @@ class TestValueDriven:
         # values 0,1,2,9 -> Q2 = 1.5 -> rows 2,3 are selected
         assert mask.tolist() == [False, False, True, True]
 
-    def test_top_quantile_driver(self):
-        sel = TopQuantileSelector([0], column=0, quantile=1.0, driver=1)
+    def test_top_quantile_reference(self):
+        sel = TopQuantileSelector([0], column=0, quantile=1.0, reference=1)
         mask = sel(self.X4)[0]
-        # driver col 1 max = 2 -> row 3 only
+        # reference col 1 max = 2 -> row 3 only
         assert mask.tolist() == [False, False, False, True]
 
     def test_proportional_sums_to_one(self):

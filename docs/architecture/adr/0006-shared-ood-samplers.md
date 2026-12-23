@@ -13,12 +13,14 @@ two places.
 ## Decision
 
 All non-causal outlier value synthesis is delegated to the reusable OOD samplers in
-`badgers.core.sampling`. One generic `OutlierSamplingGenerator` selects a sampler at
-`generate()` time; a string registry name is resolved via `create_out_of_distribution_sampler`.
+`badgers.core.sampling`. One generic `OutlierSamplingGenerator` takes a sampler *instance*
+as a `generate()` parameter (`None` defaults to `ZScoreSampler()`); the
+`create_out_of_distribution_sampler` factories in core remain construction helpers, never
+called by a generator.
 
 | Strategy | Sampler (`badgers.core.sampling`) | Registry name |
 |---|---|---|
-| z-score (±(3 + exponential)·σ per column) | `ZScoreSampler(scale)` | `"zscore"` (default) |
+| z-score (±(3 + exponential)·σ per column) | `ZScoreSampler(scale)` | `"zscore"` |
 | hypersphere shell (radius ≥ 3σ) | `HypersphereSampler(scale)` | `"hypersphere"` |
 | uniform around the observed range | `UniformOutOfDistributionSampler(expansion)` | `"uniform"` |
 | per-column low-density histogram bins | `IndependentHistogramSampler(bins)` | `"independent_histogram"` |
