@@ -1,15 +1,17 @@
 """Missingness generators for tabular data."""
 
 from badgers.generators.tabular_data.missingness.missingness import (
-    DummyMissingAtRandom,
-    DummyMissingNotAtRandom,
+    MissingAtRandom,
     MissingCompletelyAtRandom,
+    MissingNotAtRandom,
     MissingValueGenerator,
+    SelectorDrivenMissingnessGenerator,
 )
 
 __all__ = [
     "MissingValueGenerator",
+    "SelectorDrivenMissingnessGenerator",
     "MissingCompletelyAtRandom",
-    "DummyMissingAtRandom",
-    "DummyMissingNotAtRandom",
+    "MissingAtRandom",
+    "MissingNotAtRandom",
 ]

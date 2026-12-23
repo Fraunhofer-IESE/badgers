@@ -55,6 +55,25 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   `create_within_distribution_sampler`) remain available as construction
   helpers, but generators never call them.
 
+- **Missingness unified on the selector contract (WP-10, Option 1)** —
+  the dummy trio is reworked: `DummyMissingAtRandom` and
+  `DummyMissingNotAtRandom` are REMOVED, `MissingCompletelyAtRandom` keeps
+  its name and exact-count semantics, and two explicit presets replace the
+  dummies: `MissingAtRandom(driver_columns={target: driver}, ...)
+  .generate(X, percentage_missing=...)` (missingness of each target column
+  coupled to the values of its driver column; the legacy random-
+  other-column driver draw is not carried over) and
+  `MissingNotAtRandom(...)` (self-value coupling, same semantics as the
+  removed dummy). The unified generator is
+  `SelectorDrivenMissingnessGenerator(selector)`: any callable
+  `selector(X) -> {column: bool-mask}` (e.g. `BernoulliSelector` for
+  i.i.d.-rate MCAR, `TopQuantileSelector` for quantile MAR/MNAR) decides
+  which cells become NaN; the presets are thin wrappers over it.
+  `MissingNotAtRandom.generate` still requires `percentage_missing`
+  explicitly. Migration: `DummyMissingAtRandom(rng)` ->
+  `MissingAtRandom(driver_columns=..., random_generator=rng)`;
+  `DummyMissingNotAtRandom(rng)` -> `MissingNotAtRandom(random_generator=rng)`.
+
 ### Added
 
 - **Uniform deficit-label accessor** — `get_deficit_labels()` on every

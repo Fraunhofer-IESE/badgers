@@ -9,25 +9,19 @@ from badgers.core.selectors import ExactCountSelector
 from badgers.core.utils import normalize_proba
 
 
-def _mar_weights(X, rng):
-    """Per-column selection probabilities for classic MAR: for each column
-    i a random OTHER column j is drawn (uniform, one rng.choice per column,
-    in column order) and p[:, i] = normalized (reversed) values of j.
-    Single-column input: p = normalized own values, no driver draw.
-    Constant columns get uniform probabilities."""
-    k = X.shape[1]
-    ranges = X.max(axis=0) - X.min(axis=0)
-    X_norm = (X.max(axis=0) - X) / np.where(ranges > 0, ranges, 1.0)
+def _driver_weights(X, driver):
+    """Selection probabilities (one column) from ONE explicit driver
+    column: normalized (reversed) values of ``X[:, driver]`` -- cells whose
+    driver value is low have the highest selection probability.
+    A constant driver column gets uniform probabilities; rows whose driver
+    value is NaN get uniform probabilities (no defined ordering)."""
+    ranges = np.nanmax(X, axis=0) - np.nanmin(X, axis=0)
+    dcol = X[:, [driver]]
+    p = (np.nanmax(X, axis=0)[driver] - dcol) / np.where(
+        ranges[driver] > 0, ranges[driver], 1.0)
     # A constant column has no defined ordering: uniform weights keep the
-    # selection for that column data-independent.
-    X_norm[:, ranges == 0] = 1.0
-    p = np.zeros_like(X)
-    if k > 1:
-        for i in range(k):
-            j = rng.choice([x for x in range(k) if x != i])
-            p[:, i] = X_norm[:, j]
-    else:
-        p = X_norm
+    # selection data-independent. A NaN driver value is unordered too.
+    p[(ranges[driver] == 0) | np.isnan(p)] = 1.0
     return normalize_proba(p)
 
 
@@ -36,11 +30,13 @@ def _mnar_weights(X):
     own-column values (no randomness, no driver). Selection probability
     grows with the own value (docstring: a cell at the column maximum has
     missing probability 1, one at the minimum 0).
-    Constant columns get uniform probabilities."""
-    ranges = X.max(axis=0) - X.min(axis=0)
-    weights = (X - X.min(axis=0)) / np.where(ranges > 0, ranges, 1.0)
+    Constant columns get uniform probabilities; rows whose own value is
+    already NaN get uniform probabilities (no defined ordering)."""
+    ranges = np.nanmax(X, axis=0) - np.nanmin(X, axis=0)
+    weights = (X - np.nanmin(X, axis=0)) / np.where(ranges > 0, ranges, 1.0)
     # A constant column has no defined ordering: uniform weights.
-    weights[:, ranges == 0] = 1.0
+    # A NaN cell (already missing, or missing input data) is unordered too.
+    weights[(ranges == 0) | np.isnan(weights)] = 1.0
     return normalize_proba(weights)
 
 
@@ -92,6 +88,12 @@ class MissingValueGenerator(GeneratorMixin):
         self.missing_labels_ = labels
         return X
 
+    def _generate_with(self, X, selector):
+        """Write NaNs at the cells the selector selects (shared by the
+        unified generator and its presets)."""
+        self._write_missing(X, selector(X))
+        return X
+
     @abc.abstractmethod
     def generate(self, X, **params):
         """
@@ -106,14 +108,46 @@ class MissingValueGenerator(GeneratorMixin):
         pass
 
 
+class SelectorDrivenMissingnessGenerator(MissingValueGenerator):
+    """
+    A generator that introduces missing values at the cells selected by a
+    user-supplied selector.
+
+    The selector is anything callable ``selector(X) -> {column_position:
+    boolean-mask}`` (e.g. ``ExactCountSelector``, ``BernoulliSelector``,
+    ``TopQuantileSelector``): for every column it covers, cells whose mask
+    is ``True`` are replaced by ``np.nan``. The generator itself is
+    value-blind: the missingness mechanism lives entirely in the selector.
+    """
+
+    def __init__(self, selector, random_generator=None):
+        """
+        :param selector: A callable ``selector(X) -> {column: bool-mask}``
+            deciding which cells become NaN.
+        :param random_generator: Optional random generator, passed through
+            for API compatibility (the selector owns its own randomness).
+        """
+        self.selector = selector
+        super().__init__(random_generator=random_generator)
+
+    @preprocess_inputs
+    def generate(self, X):
+        masks = self.selector(X)
+        self._write_missing(X, masks)
+        return X
+
+
 class MissingCompletelyAtRandom(MissingValueGenerator):
     """
     A generator that removes values completely at random (MCAR [1]) (uniform distribution over all data).
 
     See also [1] https://stefvanbuuren.name/fimd/sec-MCAR.html
 
-    Routes the row selection through the shared ``ExactCountSelector``
-    preset (exact-count, optional soft probabilities).
+    Value-blind exact-count selection via ``ExactCountSelector``: exactly
+    ``round(percentage_missing * n)`` cells per column, chosen uniformly
+    (backward-compatible with the legacy numbers). For an i.i.d. rate
+    instead of an exact count, use
+    ``SelectorDrivenMissingnessGenerator(BernoulliSelector(...))``.
     """
 
     def __init__(self, random_generator):
@@ -139,46 +173,43 @@ class MissingCompletelyAtRandom(MissingValueGenerator):
         if not 0 <= percentage_missing <= 1:
             raise ValueError(
                 f"percentage_missing must be in [0, 1], got {percentage_missing}")
-        # Route the row selection through the shared ExactCountSelector
-        # preset (uniform draws, exact count per column) and write the
-        # NaNs from the returned {column: bool-mask} dict.
         selector = ExactCountSelector(
             list(range(X.shape[1])), rate=percentage_missing,
             rng=self.random_generator,
         )
-        masks = selector(X)
-        self._write_missing(X, masks)
-
-        return X
+        return self._generate_with(X, selector)
 
 
-class DummyMissingAtRandom(MissingValueGenerator):
+class MissingAtRandom(MissingValueGenerator):
     """
-    A generator that removes values at random (MAR [1]),
-    where the probability of a data instance X[_,i] missing depends upon another feature X[_,j],
-    where j is randomly chosen.
+    A generator that removes values at random (MAR [1]): the probability of
+    a cell missing depends on ANOTHER, observed column.
 
     See also [1] https://stefvanbuuren.name/fimd/sec-MCAR.html
 
-    Routes the row selection through the shared ``ExactCountSelector``
-    preset (exact-count, optional soft probabilities).
+    Explicit-driver preset of ``SelectorDrivenMissingnessGenerator``: each
+    entry of ``driver_columns`` maps a target column to the column whose
+    values drive its missingness (low driver value -> high missing
+    probability, exact-count selection via ``ExactCountSelector``).
+    Columns not mentioned in ``driver_columns`` receive no NaNs.
     """
 
-    def __init__(self, random_generator):
+    def __init__(self, driver_columns: dict[int, int], random_generator):
         """
-        Initializes the DummyMissingAtRandom class with a specified random generator.
-
-        :param random_generator: A NumPy random number generator instance. Required (no default): pass a numpy.random.Generator.
+        :param driver_columns: Mapping ``{target_column: driver_column}``
+            of the columns that receive NaNs and the observed columns
+            driving their missingness.
+        :param random_generator: A NumPy random number generator instance.
         :type random_generator: numpy.random.Generator
         """
+        self.driver_columns = dict(driver_columns)
         super().__init__(random_generator=random_generator)
 
     @preprocess_inputs
     def generate(self, X, percentage_missing: float = 0.1):
         """
-        Introduces missing values into the input features `X` at random based on another feature,
-        where the probability of a data instance X[_,i] missing depends upon another feature X[_,j],
-        and j is randomly chosen.
+        Introduces missing values into the target columns of
+        ``driver_columns``, coupled to the values of their driver columns.
 
         :param X: The input features, which can be a pandas DataFrame or a numpy array.
         :type X: Union[pandas.DataFrame, numpy.ndarray]
@@ -189,23 +220,26 @@ class DummyMissingAtRandom(MissingValueGenerator):
         if not 0 <= percentage_missing <= 1:
             raise ValueError(
                 f"percentage_missing must be in [0, 1], got {percentage_missing}")
-        # Route the row selection through the shared ExactCountSelector
-        # preset. The soft coupling (per-column driver drawn uniformly
-        # among the OTHER columns) enters via per-row weights; the driver
-        # draws happen inside the weights callable, BEFORE the row draws
-        # -- exactly the legacy RNG call order.
-        selector = ExactCountSelector(
-            list(range(X.shape[1])), rate=percentage_missing,
-            weights=lambda X_: _mar_weights(X_, self.random_generator),
-            rng=self.random_generator,
-        )
-        masks = selector(X)
+        targets = list(self.driver_columns)
+        unknown = [c for c in targets + list(self.driver_columns.values())
+                   if not 0 <= c < X.shape[1]]
+        if unknown:
+            raise ValueError(
+                f"driver_columns references unknown column(s) {unknown} "
+                f"(X has {X.shape[1]} columns)")
+        masks = {}
+        for target, driver in self.driver_columns.items():
+            selector = ExactCountSelector(
+                [target], rate=percentage_missing,
+                weights=lambda X_, d=driver: _driver_weights(X_, d)[:, [0]],
+                rng=self.random_generator,
+            )
+            masks.update(selector(X, targets=[target]))
         self._write_missing(X, masks)
-
         return X
 
 
-class DummyMissingNotAtRandom(MissingValueGenerator):
+class MissingNotAtRandom(MissingValueGenerator):
     """
     A generator that removes values not at random (MNAR [1]),
     where the probability of a data instance X[i,j] missing depends linearly upon its own value.
@@ -213,13 +247,13 @@ class DummyMissingNotAtRandom(MissingValueGenerator):
     A data point X[i,j] = min(X[:,j]) has a missing probability of 0.
     A constant column X[:,j] has no defined ordering: values are selected uniformly.
 
-    Routes the row selection through the shared ``ExactCountSelector``
-    preset (exact-count, optional soft probabilities).
+    Self-value preset of ``SelectorDrivenMissingnessGenerator``: exact-count
+    selection via ``ExactCountSelector`` with the own value as soft weight.
     """
 
     def __init__(self, random_generator):
         """
-        Initializes the DummyMissingNotAtRandom class with a specified random generator.
+        Initializes the MissingNotAtRandom class with a specified random generator.
 
         :param random_generator: A NumPy random number generator instance. Required (no default): pass a numpy.random.Generator.
         :type random_generator: numpy.random.Generator
@@ -242,9 +276,6 @@ class DummyMissingNotAtRandom(MissingValueGenerator):
         if not 0 <= percentage_missing <= 1:
             raise ValueError(
                 f"percentage_missing must be in [0, 1], got {percentage_missing}")
-        # Route the row selection through the shared ExactCountSelector
-        # preset. The self-coupling (probability of missing grows with the
-        # own value) enters via per-row weights.
         selector = ExactCountSelector(
             list(range(X.shape[1])), rate=percentage_missing,
             weights=lambda X_: _mnar_weights(X_),
