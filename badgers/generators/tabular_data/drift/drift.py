@@ -211,6 +211,11 @@ class RandomShiftClassesGenerator(DriftGenerator):
     Data are first standardized (mean = 0, var = 1); for each class value
     of the class column a random shift is drawn and added to the SELECTED rows
     of that class. The class data lives in a column of ``X``.
+
+    Naming convention (recorded decision, SYS1 Q3): a per-class variant of
+    a base generator is always named ``<Base>ClassesGenerator`` — this
+    class is the per-class counterpart of ``RandomShiftGenerator``: same
+    drift pipeline, but the shift magnitude is a per-class dict.
     """
 
     def __init__(self, random_generator):

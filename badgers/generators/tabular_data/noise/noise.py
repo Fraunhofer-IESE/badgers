@@ -59,6 +59,11 @@ class GaussianNoiseClassesGenerator(NoiseGenerator):
     A generator that adds Gaussian white noise to the rows selected by a
     selector, with a per-class magnitude.
 
+    Naming convention (recorded decision, SYS1 Q3): a per-class variant of
+    a base generator is always named ``<Base>ClassesGenerator`` — this
+    class is the per-class counterpart of ``GaussianNoiseGenerator``: same
+    noise pipeline, but the magnitude is a per-class dict.
+
     The data is first standardized (each column mean 0, variance 1); noise
     is drawn per selected row's class value from a normal distribution whose
     standard deviation is looked up in ``noise_std_per_class``, then the

@@ -301,7 +301,7 @@ B --> U : timing report / regression verdict
 | [SWR-CAUS-04](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | `SWC-CORE-DGP` | Whole-graph protocol ([ADR-008](../SYS3/ADR/ADR-008_whole_graph_dgp_protocol.md)); per-node verbs become backend-private |
 | [SWR-CAUS-05](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | `SWC-DGP-BE` | `GcmDGP` adapter; lazy `dowhy` extra (pgmpy backend dropped 2026-12-22, benchmark evidence) |
 | [SWR-CAUS-06](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | `SWC-GEN-TAB` | Missingness-as-selectors (SYS1 Q6) in the missingness subpackage |
-| [SWR-CAUS-07](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | `SWC-GEN-TAB` | `*Classes` keep/merge decision (SYS1 Q3) |
+| [SWR-CAUS-07](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#32-causal-dgp-based-generators-swf-caus) | `SWC-GEN-TAB` | `*Classes` keep decision (SYS1 Q3, closed 2026-12-22): separate classes, naming convention `Classes` inserted before `Generator` |
 | [SWR-SEL-01](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#33-unified-selector-contract-swf-sel) | `SWC-CORE-SEL` | |
 | [SWR-SEL-02](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#33-unified-selector-contract-swf-sel) | `SWC-CORE-SEL` | |
 | [SWR-SEL-03](../SWE1/SWE1-SOFTWARE-REQUIREMENTS.md#33-unified-selector-contract-swf-sel) | `SWC-CORE-SEL` | Two-axes presets (SYS1 Q8) |

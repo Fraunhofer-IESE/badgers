@@ -88,7 +88,7 @@ the verification results of the 2026-12-16 documentation chain.
 | WP-08 | DGP protocol slimming implementation | `fit/sample/intervene` contract; gcm/PyMC adapters rewritten; views/edits migrated; conformance tests per verb | WP-07 | 1–2 d | siebert (agent-assisted) |
 | WP-09 | dowhy.gcm backend | `GcmDGP` adapter, `badgers[gcm]` extra, hygiene test extension, distribution-level tests — *re-scoped 2026-12-22: pgmpy dropped (per-row do-loop ~555× the algebra, no vectorized path; benchmark `_causal_backends.py` is the evidence record); gcm chosen (single-call `interventional_samples` pattern, 6.5 ms vs 0.7 ms algebra)* | WP-08 | 0.5–1 d | siebert (agent-assisted) |
 | WP-10 | Missingness-as-selectors | Selector-driven MCAR/MAR/MNAR (SYS1 Q6), tests, changelog entry | WP-07 | 0.5–1 d | siebert (agent-assisted) |
-| WP-11 | `*Classes` variant decision + cleanup | Decision recorded (SYS1 Q3), implementation per outcome, changelog if breaking | WP-07 | 0.5 d | siebert |
+| WP-11 | `*Classes` variant decision + cleanup | Decision recorded (SYS1 Q3) — **closed 2026-12-22: KEEP** (separate classes, `Classes` inserted before `Generator` naming convention; revisit trigger documented); no code change needed | WP-07 | 0.5 d | siebert |
 | WP-12 | Release `v0.2.0` | Release note, changelog review (protocol breaking change, sampler-instance change from v0.1.2 content), PyPI publish, benchmark compare gate | WP-08–WP-11 | 0.5 d | siebert |
 | WP-06 | Next iteration (new generators / modalities per roadmap) | Updated SYS2/SWE1 scope, implementation, release | WP-12 | open | siebert |
 
