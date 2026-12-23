@@ -5,12 +5,12 @@ from badgers.generators.tabular_data.missingness.missingness import (
     MissingCompletelyAtRandom,
     MissingNotAtRandom,
     MissingValueGenerator,
-    SelectorDrivenMissingnessGenerator,
+    SelectorBasedMissingValueGenerator,
 )
 
 __all__ = [
     "MissingValueGenerator",
-    "SelectorDrivenMissingnessGenerator",
+    "SelectorBasedMissingValueGenerator",
     "MissingCompletelyAtRandom",
     "MissingAtRandom",
     "MissingNotAtRandom",

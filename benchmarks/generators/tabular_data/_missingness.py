@@ -7,7 +7,7 @@ from badgers.generators.tabular_data.missingness import (
     MissingNotAtRandom,
 )
 
-# NOTE: MissingAtRandom needs an explicit driver_columns mapping bound to
+# NOTE: MissingAtRandom needs an explicit reference_columns mapping bound to
 # the scenario's column count; it is not registered (any configuration is
 # equivalent up to the mapping and shares MCAR's code path).
 

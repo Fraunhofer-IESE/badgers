@@ -6,7 +6,7 @@ from badgers.generators.tabular_data.missingness.missingness import (
     MissingCompletelyAtRandom,
     MissingNotAtRandom,
     MissingValueGenerator,
-    SelectorDrivenMissingnessGenerator,
+    SelectorBasedMissingValueGenerator,
 )
 
 ALL_GENERATORS = [
@@ -18,7 +18,7 @@ ALL_GENERATORS = [
 # fixed scenario for the mechanism-oracle tests: strong signal, fixed seed
 N_ROWS = 300
 PERCENTAGE = 0.3
-MAR_GAP_MARGIN = 0.12  # clean-source driver coupling is 0.20-0.29; uniform noise is < 0.1
+MAR_GAP_MARGIN = 0.12  # clean-source reference coupling is 0.20-0.29; uniform noise is < 0.1
 # end-to-end draw check: top vs bottom-half selection-rate gap
 # clean-source behavior at seed 0 is ~ +0.07 .. +0.13; noise-only draws
 # (mechanism weights ignored) give ~ -0.03 .. +0.04 per column
@@ -26,12 +26,12 @@ MNAR_GAP_MARGIN = 0.05
 
 
 def _make(cls, seed=0, X=None):
-    """Construct a preset with its full signature (MAR needs driver_columns)."""
+    """Construct a preset with its full signature (MAR needs reference_columns)."""
     rng = np.random.default_rng(seed)
     if cls is MissingAtRandom:
         k = X.shape[1] if X is not None and X.ndim > 1 else 1
         mapping = {i: (i + 1) % k for i in range(k)}
-        return cls(driver_columns=mapping, random_generator=rng)
+        return cls(reference_columns=mapping, random_generator=rng)
     return cls(random_generator=rng)
 
 
@@ -40,10 +40,10 @@ def _mechanism_data():
     return rng.normal(size=(N_ROWS, 3))
 
 
-def _tercile_nan_rate_gap(Xt, X, target_col, driver_col):
-    """NaN rate of the top driver tercile minus the bottom tercile."""
+def _tercile_nan_rate_gap(Xt, X, target_col, reference_col):
+    """NaN rate of the top reference tercile minus the bottom tercile."""
     nan = np.isnan(Xt[:, target_col])
-    vals = X[:, driver_col]
+    vals = X[:, reference_col]
     q1, q2 = np.quantile(vals, [1 / 3, 2 / 3])
     return nan[vals >= q2].mean() - nan[vals <= q1].mean()
 
@@ -120,12 +120,12 @@ def test_percentage_missing__out_of_range_raises(cls, percentage):
 @pytest.mark.parametrize("cls", ALL_GENERATORS, ids=lambda c: c.__name__)
 def test_percentage_missing__boundaries(cls):
     """percentage_missing=0.0 keeps X unchanged; 1.0 hides every target
-    cell (for explicit-driver MAR: every cell of the mapped columns)."""
+    cell (for explicit-reference MAR: every cell of the mapped columns)."""
     X = _mechanism_data()
     gen = _make(cls)
     Xt0 = gen.generate(X.copy(), percentage_missing=0.0)
     np.testing.assert_array_equal(Xt0, X)
-    targets = (list(gen.driver_columns)
+    targets = (list(gen.reference_columns)
                if isinstance(gen, MissingAtRandom) else range(X.shape[1]))
     Xt1 = gen.generate(X.copy(), percentage_missing=1.0)
     for col in targets:
@@ -145,14 +145,14 @@ def test_mnar_weights__nan_input_yields_finite_probabilities():
     assert np.isfinite(p).all()
 
 
-def test_mar_weights__nan_driver_yields_finite_probabilities():
+def test_mar_weights__nan_reference_yields_finite_probabilities():
     from badgers.generators.tabular_data.missingness.missingness import (
-        _driver_weights,
+        _reference_weights,
     )
 
     X = _mechanism_data()
     X[5, 0] = np.nan
-    p = _driver_weights(X, driver=0)
+    p = _reference_weights(X, reference=0)
     assert np.isfinite(p).all()
 
 
@@ -161,13 +161,13 @@ def test_selector_driven_missingness__writes_nans_from_selector_masks():
     and populates the same bookkeeping (labels + indices) as the presets."""
     from badgers.core.selectors import ExactCountSelector
     from badgers.generators.tabular_data.missingness.missingness import (
-        SelectorDrivenMissingnessGenerator,
+        SelectorBasedMissingValueGenerator,
     )
 
     X = _mechanism_data()
     selector = ExactCountSelector(
         [0, 1, 2], rate=PERCENTAGE, rng=np.random.default_rng(0))
-    gen = SelectorDrivenMissingnessGenerator(selector=selector)
+    gen = SelectorBasedMissingValueGenerator(selector=selector)
     Xt = gen.generate(X.copy())
 
     n_missing = int(PERCENTAGE * X.size)
@@ -182,7 +182,7 @@ def test_selector_driven_missingness__writes_nans_from_selector_masks():
 def test_selector_driven_missingness__accepts_plain_mask_callable():
     """Any callable X -> {column: bool-mask} works as a selector."""
     from badgers.generators.tabular_data.missingness.missingness import (
-        SelectorDrivenMissingnessGenerator,
+        SelectorBasedMissingValueGenerator,
     )
 
     X = _mechanism_data()
@@ -190,7 +190,7 @@ def test_selector_driven_missingness__accepts_plain_mask_callable():
     def first_cell_of_each_column(X_):
         return {col: np.arange(len(X_)) == 0 for col in range(X_.shape[1])}
 
-    gen = SelectorDrivenMissingnessGenerator(selector=first_cell_of_each_column)
+    gen = SelectorBasedMissingValueGenerator(selector=first_cell_of_each_column)
     Xt = gen.generate(X.copy())
     for col in range(X.shape[1]):
         assert np.isnan(Xt[0, col])
@@ -198,9 +198,9 @@ def test_selector_driven_missingness__accepts_plain_mask_callable():
     assert gen.missing_labels_.sum() == X.shape[1]
 
 
-def test_mar_preset__explicit_driver_column_couples_selection():
-    """MissingAtRandom takes explicit driver columns: the NaN positions of
-    a target column must be coupled to the values of ITS driver column."""
+def test_mar_preset__explicit_reference_column_couples_selection():
+    """""MissingAtRandom takes explicit reference columns: the NaN positions of
+    a target column must be coupled to the values of ITS reference column."""
     from badgers.generators.tabular_data.missingness.missingness import (
         MissingAtRandom,
     )
@@ -208,19 +208,19 @@ def test_mar_preset__explicit_driver_column_couples_selection():
     X = _mechanism_data()
     gen = MissingAtRandom(
         random_generator=np.random.default_rng(0),
-        driver_columns={1: 0},
+        reference_columns={1: 0},
     )
     Xt = gen.generate(X.copy(), percentage_missing=PERCENTAGE)
 
-    gap = _tercile_nan_rate_gap(Xt, X, target_col=1, driver_col=0)
+    gap = _tercile_nan_rate_gap(Xt, X, target_col=1, reference_col=0)
     assert abs(gap) > MAR_GAP_MARGIN, (
-        f"target column 1: NaN positions not coupled to driver column 0 "
+        f"target column 1: NaN positions not coupled to reference column 0 "
         f"(tercile gap {gap:.3f})"
     )
 
 
 def test_mar_preset__unmapped_columns_stay_untouched():
-    """Only the columns in driver_columns receive NaNs."""
+    """Only the columns in reference_columns receive NaNs."""
     from badgers.generators.tabular_data.missingness.missingness import (
         MissingAtRandom,
     )
@@ -228,7 +228,7 @@ def test_mar_preset__unmapped_columns_stay_untouched():
     X = _mechanism_data()
     gen = MissingAtRandom(
         random_generator=np.random.default_rng(0),
-        driver_columns={1: 0},
+        reference_columns={1: 0},
     )
     Xt = gen.generate(X.copy(), percentage_missing=PERCENTAGE)
 
@@ -237,7 +237,7 @@ def test_mar_preset__unmapped_columns_stay_untouched():
     assert not np.isnan(Xt[:, 2]).any()
 
 
-def test_mar_preset__unknown_driver_column_raises():
+def test_mar_preset__unknown_reference_column_raises():
     from badgers.generators.tabular_data.missingness.missingness import (
         MissingAtRandom,
     )
@@ -245,9 +245,9 @@ def test_mar_preset__unknown_driver_column_raises():
     X = _mechanism_data()
     gen = MissingAtRandom(
         random_generator=np.random.default_rng(0),
-        driver_columns={1: 9},
+        reference_columns={1: 9},
     )
-    with pytest.raises(ValueError, match="driver"):
+    with pytest.raises(ValueError, match="reference"):
         gen.generate(X.copy(), percentage_missing=PERCENTAGE)
 
 
@@ -281,25 +281,25 @@ def test_dummy_preset_classes_are_gone():
     assert not hasattr(m, "DummyMissingNotAtRandom")
 
 
-def test_mar__nan_positions_coupled_to_a_driver_column():
+def test_mar__nan_positions_coupled_to_a_reference_column():
     """MAR: whether a cell goes missing must depend on ANOTHER column's value.
 
     For every target column, the NaN-rate gap between the extreme terciles of
-    its strongest driver must be large (uniform selection gives < 0.1 under
+    its reference column coupling must be large (uniform selection gives < 0.1 under
     this seed)."""
     X = _mechanism_data()
     gen = MissingAtRandom(
         random_generator=np.random.default_rng(0),
-        driver_columns={0: 1, 1: 2, 2: 0},
+        reference_columns={0: 1, 1: 2, 2: 0},
     )
     Xt = gen.generate(X.copy(), percentage_missing=PERCENTAGE)
 
     for target in range(X.shape[1]):
-        driver = {0: 1, 1: 2, 2: 0}[target]
-        gap = _tercile_nan_rate_gap(Xt, X, target, driver)
+        reference = {0: 1, 1: 2, 2: 0}[target]
+        gap = _tercile_nan_rate_gap(Xt, X, target, reference)
         assert abs(gap) > MAR_GAP_MARGIN, (
-            f"column {target}: NaN positions look independent of driver "
-            f"column {driver} (tercile gap {gap:.3f}) -- not MAR"
+            f"column {target}: NaN positions look independent of reference "
+            f"column {reference} (tercile gap {gap:.3f}) -- not MAR"
         )
 
 
@@ -343,7 +343,7 @@ def test_constant_column__selection_stays_uniform_and_silent(cls):
     gen = _make(cls)
     with np.errstate(invalid="raise"):
         Xt = gen.generate(X.copy(), percentage_missing=PERCENTAGE)
-    targets = (list(gen.driver_columns)
+    targets = (list(gen.reference_columns)
                if isinstance(gen, MissingAtRandom) else range(X.shape[1]))
     assert int(np.isnan(Xt[:, targets]).sum()) == int(
         PERCENTAGE * len(targets) * X.shape[0])

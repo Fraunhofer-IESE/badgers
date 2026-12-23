@@ -59,19 +59,19 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   the dummy trio is reworked: `DummyMissingAtRandom` and
   `DummyMissingNotAtRandom` are REMOVED, `MissingCompletelyAtRandom` keeps
   its name and exact-count semantics, and two explicit presets replace the
-  dummies: `MissingAtRandom(driver_columns={target: driver}, ...)
+  dummies: `MissingAtRandom(reference_columns={target: reference}, ...)
   .generate(X, percentage_missing=...)` (missingness of each target column
-  coupled to the values of its driver column; the legacy random-
-  other-column driver draw is not carried over) and
+  coupled to the values of its reference column; the legacy random-
+  other-column reference draw is not carried over) and
   `MissingNotAtRandom(...)` (self-value coupling, same semantics as the
   removed dummy). The unified generator is
-  `SelectorDrivenMissingnessGenerator(selector)`: any callable
+  `SelectorBasedMissingValueGenerator(selector)`: any callable
   `selector(X) -> {column: bool-mask}` (e.g. `BernoulliSelector` for
   i.i.d.-rate MCAR, `TopQuantileSelector` for quantile MAR/MNAR) decides
   which cells become NaN; the presets are thin wrappers over it.
   `MissingNotAtRandom.generate` still requires `percentage_missing`
   explicitly. Migration: `DummyMissingAtRandom(rng)` ->
-  `MissingAtRandom(driver_columns=..., random_generator=rng)`;
+  `MissingAtRandom(reference_columns=..., random_generator=rng)`;
   `DummyMissingNotAtRandom(rng)` -> `MissingNotAtRandom(random_generator=rng)`.
 
 ### Added
@@ -246,7 +246,7 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   ``BernoulliSelector``, ``ExactCountSelector``, ``TopQuantileSelector``,
   ``ClassSelector``, ``ProportionalSelector``. Variable names and the
   selector-side ``column_mapping`` are gone; read columns (``class_column``,
-  ``column``, ``driver``) are independent int positions. Value-free presets
+  ``column``, ``reference``) are independent int positions. Value-free presets
   return selection decisions (bool masks; ``AlwaysSelector``'s constant
   scalar ``1.0`` realizes to all-true); value-driven presets return ``[0, 1]``
   selection specs (float scalar or ``(n,)`` array) that generators realize with
@@ -411,7 +411,7 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
     (value-driven presets read the one `pos` and broadcast it).
   - `mechanism="observed", mechanism_cause=c, mechanism_rate=r` →
     `selector=TopQuantileSelector([pos...], column=pos, quantile=1-r,
-    driver=pos_c)` with `pos_c` the cause column's position from the
+    reference=pos_c)` with `pos_c` the cause column's position from the
     DGP's `column_mapping`.
   Intensity lives on the selector object: `rate` and `quantile` are now
   CONSTRUCTOR arguments of `BernoulliSelector`/`ExactCountSelector`/
@@ -694,8 +694,8 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
   `PymcDGP`.
 
 - **`TopQuantileSelector`** preset (`badgers.core.selectors`): selects rows at
-  or above the ``quantile`` of a column — self mode (own column) or driver
-  mode (a driver column, optionally broadcast to all selected variables).
+  or above the ``quantile`` of a column — self mode (own column) or reference
+  mode (a reference column, optionally broadcast to all selected variables).
   Deterministic (no rng); thresholds computed on the called rows or on a
   separate ``stats`` row set (for generators realizing expanded rows against
   the original columns' statistics). All intensity parameters are now

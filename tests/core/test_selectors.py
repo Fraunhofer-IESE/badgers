@@ -1,6 +1,6 @@
 """Tests for the Selector protocol and the selector presets.
 
-The selector API is INDEX-ONLY: columns, drivers and class columns are
+The selector API is INDEX-ONLY: columns, reference and class columns are
 int positions into the array passed at call time; the presets return
 ``dict[int, spec]`` keyed by those positions. Variable-name and
 ``column_mapping`` based construction does not exist at the selector
@@ -318,11 +318,11 @@ class TestCountSelector:
 
 
 class TestTopQuantileSelector:
-    """Selects rows where the driver value is >= its quantile.
+    """Selects rows where the reference value is >= its quantile.
 
-    ``threshold = np.quantile(X[:, driver], quantile)``; a row is selected when
-    the driver value is ``>= threshold`` and the same mask is returned
-    under every target column. ``driver=None`` = self mode (the column's
+    ``threshold = np.quantile(X[:, reference], quantile)``; a row is selected when
+    the reference value is ``>= threshold`` and the same mask is returned
+    under every target column. ``reference=None`` = self mode (the column's
     own threshold).
     """
 
@@ -372,11 +372,11 @@ class TestTopQuantileSelector:
         np.testing.assert_array_equal(masks[2], expected)
         assert masks[1] is masks[2]
 
-    def test_driver_mode_read_column_broadcast(self):
-        # driver=1: the mask compares the DRIVER column's values against
+    def test_reference_mode_read_column_broadcast(self):
+        # reference=1: the mask compares the REFERENCE column's values against
         # its own threshold (read column 0 is then only a slot holder).
         selector = TopQuantileSelector(
-            [1, 2], column=0, quantile=0.8, driver=1
+            [1, 2], column=0, quantile=0.8, reference=1
         )
         X = _X(10, 3)
         masks = selector(X)
@@ -422,9 +422,9 @@ class TestTopQuantileSelector:
             TopQuantileSelector([], column=0, quantile=0.8)
 
     def test_repr_is_informative(self):
-        text = repr(TopQuantileSelector(0, column=0, quantile=0.8, driver=2))
+        text = repr(TopQuantileSelector(0, column=0, quantile=0.8, reference=2))
         assert "TopQuantileSelector" in text
-        assert "(0,)" in text and "driver=2" in text
+        assert "(0,)" in text and "reference=2" in text
 
 
 class TestAlwaysSelector:
@@ -962,10 +962,10 @@ class TestValueDriven:
         # values 0,1,2,9 -> Q2 = 1.5 -> rows 2,3 are selected
         assert mask.tolist() == [False, False, True, True]
 
-    def test_top_quantile_driver(self):
-        sel = TopQuantileSelector([0], column=0, quantile=1.0, driver=1)
+    def test_top_quantile_reference(self):
+        sel = TopQuantileSelector([0], column=0, quantile=1.0, reference=1)
         mask = sel(self.X4)[0]
-        # driver col 1 max = 2 -> row 3 only
+        # reference col 1 max = 2 -> row 3 only
         assert mask.tolist() == [False, False, False, True]
 
     def test_proportional_sums_to_one(self):

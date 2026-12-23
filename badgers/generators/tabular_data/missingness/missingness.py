@@ -9,25 +9,26 @@ from badgers.core.selectors import ExactCountSelector
 from badgers.core.utils import normalize_proba
 
 
-def _driver_weights(X, driver):
-    """Selection probabilities (one column) from ONE explicit driver
-    column: normalized (reversed) values of ``X[:, driver]`` -- cells whose
-    driver value is low have the highest selection probability.
-    A constant driver column gets uniform probabilities; rows whose driver
-    value is NaN get uniform probabilities (no defined ordering)."""
+def _reference_weights(X, reference):
+    """Selection probabilities (one column) from ONE explicit reference
+    column: normalized (reversed) values of ``X[:, reference]`` -- cells
+    whose reference value is low have the highest selection probability.
+    A constant reference column gets uniform probabilities; rows whose
+    reference value is NaN get uniform probabilities (no defined
+    ordering)."""
     ranges = np.nanmax(X, axis=0) - np.nanmin(X, axis=0)
-    dcol = X[:, [driver]]
-    p = (np.nanmax(X, axis=0)[driver] - dcol) / np.where(
-        ranges[driver] > 0, ranges[driver], 1.0)
+    rcol = X[:, [reference]]
+    p = (np.nanmax(X, axis=0)[reference] - rcol) / np.where(
+        ranges[reference] > 0, ranges[reference], 1.0)
     # A constant column has no defined ordering: uniform weights keep the
-    # selection data-independent. A NaN driver value is unordered too.
-    p[(ranges[driver] == 0) | np.isnan(p)] = 1.0
+    # selection data-independent. A NaN reference value is unordered too.
+    p[(ranges[reference] == 0) | np.isnan(p)] = 1.0
     return normalize_proba(p)
 
 
 def _mnar_weights(X):
     """Per-column selection probabilities for classic MNAR: normalized
-    own-column values (no randomness, no driver). Selection probability
+    own-column values (no randomness, no reference column). Selection probability
     grows with the own value (docstring: a cell at the column maximum has
     missing probability 1, one at the minimum 0).
     Constant columns get uniform probabilities; rows whose own value is
@@ -108,7 +109,7 @@ class MissingValueGenerator(GeneratorMixin):
         pass
 
 
-class SelectorDrivenMissingnessGenerator(MissingValueGenerator):
+class SelectorBasedMissingValueGenerator(MissingValueGenerator):
     """
     A generator that introduces missing values at the cells selected by a
     user-supplied selector.
@@ -137,7 +138,7 @@ class SelectorDrivenMissingnessGenerator(MissingValueGenerator):
         return X
 
 
-class MissingCompletelyAtRandom(MissingValueGenerator):
+class MissingCompletelyAtRandom(SelectorBasedMissingValueGenerator):
     """
     A generator that removes values completely at random (MCAR [1]) (uniform distribution over all data).
 
@@ -147,7 +148,7 @@ class MissingCompletelyAtRandom(MissingValueGenerator):
     ``round(percentage_missing * n)`` cells per column, chosen uniformly
     (backward-compatible with the legacy numbers). For an i.i.d. rate
     instead of an exact count, use
-    ``SelectorDrivenMissingnessGenerator(BernoulliSelector(...))``.
+    ``SelectorBasedMissingValueGenerator(BernoulliSelector(...))``.
     """
 
     def __init__(self, random_generator):
@@ -157,7 +158,7 @@ class MissingCompletelyAtRandom(MissingValueGenerator):
         :param random_generator: A NumPy random number generator instance. Required (no default): pass a numpy.random.Generator.
         :type random_generator: numpy.random.Generator
         """
-        super().__init__(random_generator=random_generator)
+        super().__init__(selector=None, random_generator=random_generator)
 
     @preprocess_inputs
     def generate(self, X, percentage_missing: float = 0.1):
@@ -180,36 +181,39 @@ class MissingCompletelyAtRandom(MissingValueGenerator):
         return self._generate_with(X, selector)
 
 
-class MissingAtRandom(MissingValueGenerator):
+class MissingAtRandom(SelectorBasedMissingValueGenerator):
     """
     A generator that removes values at random (MAR [1]): the probability of
     a cell missing depends on ANOTHER, observed column.
 
     See also [1] https://stefvanbuuren.name/fimd/sec-MCAR.html
 
-    Explicit-driver preset of ``SelectorDrivenMissingnessGenerator``: each
-    entry of ``driver_columns`` maps a target column to the column whose
-    values drive its missingness (low driver value -> high missing
-    probability, exact-count selection via ``ExactCountSelector``).
-    Columns not mentioned in ``driver_columns`` receive no NaNs.
+    Explicit-reference preset of ``SelectorBasedMissingValueGenerator``:
+    each entry of ``reference_columns`` maps a target column to the
+    reference column whose values decide its missingness (low reference
+    value -> high missing probability, exact-count selection via
+    ``ExactCountSelector``). Columns not mentioned in ``reference_columns``
+    receive no NaNs.
     """
 
-    def __init__(self, driver_columns: dict[int, int], random_generator):
+    def __init__(self, reference_columns: dict[int, int], random_generator):
         """
-        :param driver_columns: Mapping ``{target_column: driver_column}``
-            of the columns that receive NaNs and the observed columns
-            driving their missingness.
+        :param reference_columns: Mapping ``{target_column: reference_column}``
+            of the columns that receive NaNs and the observed reference
+            columns deciding their missingness.
         :param random_generator: A NumPy random number generator instance.
         :type random_generator: numpy.random.Generator
         """
-        self.driver_columns = dict(driver_columns)
-        super().__init__(random_generator=random_generator)
+        self.reference_columns = dict(reference_columns)
+        self.selector = None
+        super().__init__(selector=None, random_generator=random_generator)
 
     @preprocess_inputs
     def generate(self, X, percentage_missing: float = 0.1):
         """
         Introduces missing values into the target columns of
-        ``driver_columns``, coupled to the values of their driver columns.
+        ``reference_columns``, coupled to the values of their reference
+        columns.
 
         :param X: The input features, which can be a pandas DataFrame or a numpy array.
         :type X: Union[pandas.DataFrame, numpy.ndarray]
@@ -220,18 +224,18 @@ class MissingAtRandom(MissingValueGenerator):
         if not 0 <= percentage_missing <= 1:
             raise ValueError(
                 f"percentage_missing must be in [0, 1], got {percentage_missing}")
-        targets = list(self.driver_columns)
-        unknown = [c for c in targets + list(self.driver_columns.values())
+        targets = list(self.reference_columns)
+        unknown = [c for c in targets + list(self.reference_columns.values())
                    if not 0 <= c < X.shape[1]]
         if unknown:
             raise ValueError(
-                f"driver_columns references unknown column(s) {unknown} "
+                f"reference_columns references unknown column(s) {unknown} "
                 f"(X has {X.shape[1]} columns)")
         masks = {}
-        for target, driver in self.driver_columns.items():
+        for target, reference in self.reference_columns.items():
             selector = ExactCountSelector(
                 [target], rate=percentage_missing,
-                weights=lambda X_, d=driver: _driver_weights(X_, d)[:, [0]],
+                weights=lambda X_, r=reference: _reference_weights(X_, r),
                 rng=self.random_generator,
             )
             masks.update(selector(X, targets=[target]))
@@ -239,7 +243,7 @@ class MissingAtRandom(MissingValueGenerator):
         return X
 
 
-class MissingNotAtRandom(MissingValueGenerator):
+class MissingNotAtRandom(SelectorBasedMissingValueGenerator):
     """
     A generator that removes values not at random (MNAR [1]),
     where the probability of a data instance X[i,j] missing depends linearly upon its own value.
@@ -247,7 +251,7 @@ class MissingNotAtRandom(MissingValueGenerator):
     A data point X[i,j] = min(X[:,j]) has a missing probability of 0.
     A constant column X[:,j] has no defined ordering: values are selected uniformly.
 
-    Self-value preset of ``SelectorDrivenMissingnessGenerator``: exact-count
+    Self-value preset of ``SelectorBasedMissingValueGenerator``: exact-count
     selection via ``ExactCountSelector`` with the own value as soft weight.
     """
 
@@ -258,7 +262,7 @@ class MissingNotAtRandom(MissingValueGenerator):
         :param random_generator: A NumPy random number generator instance. Required (no default): pass a numpy.random.Generator.
         :type random_generator: numpy.random.Generator
         """
-        super().__init__(random_generator=random_generator)
+        super().__init__(selector=None, random_generator=random_generator)
 
     @preprocess_inputs
     def generate(self, X, percentage_missing):

@@ -47,12 +47,12 @@ so that specifications/requirements can be derived directly from them.
 ## 2. MCAR / MAR / MNAR are selection mechanisms — refactor onto selectors ✅ DONE (WP-10, Option 1)
 
 - **Decision (2026-12-22, Option 1 full unification, no backward compatibility)**:
-  - `SelectorDrivenMissingnessGenerator` is the unified generator: any callable
+  - `SelectorBasedMissingValueGenerator` is the unified generator: any callable
     `selector(X) -> {column: bool-mask}` decides which cells become NaN
     ([missingness.py](badgers/generators/tabular_data/missingness/missingness.py)).
   - The three presets map onto the selector layer: `MissingCompletelyAtRandom` (value-blind
     `ExactCountSelector`, exact-count default per SYS1 Q6), `MissingAtRandom`
-    (`driver_columns={target: driver}`, explicit per SYS1 Q6 — the legacy random-other-column
+    (`reference_columns={target: reference}`, explicit per SYS1 Q6 — the legacy random-other-column
     draw is NOT carried over), `MissingNotAtRandom` (self-value weights `_mnar_weights`).
   - `DummyMissingAtRandom` / `DummyMissingNotAtRandom` are REMOVED (breaking; migration note in
     the changelog).

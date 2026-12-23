@@ -38,7 +38,7 @@ MODIFYING consumers preserve the input's shape and only ALTER the selected
 cells (missingness, noise, outliers, ...); SUBSAMPLING consumers
 (imbalance) DROP the selected rows, so their output is smaller than the
 input. The contract itself is only "which rows are selected, on which columns".
-All data used to determine selection, including class and driver
+All data used to determine selection, including class and reference
 columns, is supplied as ``X``; there is no separate target argument.
 
 Layout: :mod:`.base` holds the contract (protocol, shared validation,
