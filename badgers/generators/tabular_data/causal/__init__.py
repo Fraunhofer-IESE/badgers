@@ -31,6 +31,9 @@ _LAZY_ATTRS = {
     "CausalAdditiveNoiseGenerator": (
         "badgers.generators.tabular_data.noise.causal"
     ),
+    "CausalLabelNoiseGenerator": (
+        "badgers.generators.tabular_data.noise.causal_label_noise"
+    ),
     "CausalOutlierPropagationGenerator": (
         "badgers.generators.tabular_data.outliers.causal"
     ),

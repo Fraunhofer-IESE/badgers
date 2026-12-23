@@ -289,11 +289,44 @@ class GcmDGP(DGP):
             k = int(finite.sum())
             if isinstance(mech, ClassifierFCM):
                 noise = rng.random(k)
+                parent_input = self._classifier_parent_input(mech, parent_values[finite])
             else:
                 noise = self._draw_noise(node, rng, k)
+                parent_input = parent_values[finite]
             out[finite] = np.asarray(
-                mech.evaluate(parent_values[finite], noise), dtype=float
+                mech.evaluate(parent_input, noise), dtype=float
             ).ravel()
+        return out
+
+    def _classifier_parent_input(self, mech, parent_values):
+        """Parent values in the dtype the classifier's encoders were fitted on.
+
+        dowhy's ``auto_apply_encoders`` routes each parent column through
+        a ``OneHotEncoder`` whose categories were learned from the FIT
+        data. When the fit data had string-coded parent columns (gcm's
+        own convention for categorical data — its estimators store
+        categories as object/str arrays), float parent values at
+        intervene time crash inside sklearn's ``_check_unknown`` (isnan
+        on an object array). Casting the parent columns to str matches
+        the stored categories in both fit conventions (str or numeric
+        categories pass through the encoder unchanged after casting only
+        when the categories are str), so cast ONLY when the stored
+        categories are str-like.
+        """
+        encoders = getattr(mech._classifier_model, "_encoders", None)
+        if not encoders:
+            return parent_values
+        cats = next(iter(encoders.values()), None)
+        if cats is None:
+            return parent_values
+        categories = getattr(cats, "categories_", None)
+        if categories is None or not len(categories):
+            return parent_values
+        sample = np.asarray(categories[0]).ravel()
+        if sample.dtype.kind not in ("U", "S", "O"):
+            return parent_values
+        # categories are strings: hand the classifier str-typed parents
+        out = parent_values.astype(str).astype(object)
         return out
 
     def _draw_noise(self, node, rng, n):
@@ -316,7 +349,9 @@ class GcmDGP(DGP):
             idx = np.full(m, -1)
             if finite.any():
                 P = np.asarray(
-                    self._classifier_mechanisms[node].estimate_probabilities(pending[finite]),
+                    self._classifier_mechanisms[node].estimate_probabilities(
+                        self._classifier_parent_input(
+                            self._classifier_mechanisms[node], pending[finite])),
                     dtype=float,
                 )
                 u = rng.random(int(finite.sum()))
