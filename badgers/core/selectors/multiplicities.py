@@ -1,15 +1,15 @@
-"""Per-row multiplicities for :class:`OversamplingGenerator`.
+"""Per-row multiplicities: the second selector contract family.
 
-A multiplicity ``m[i]`` is the number of times row ``i`` of the input appears
-in the output. ``m[i] >= 1`` for every row (``m[i] == 1`` = keep the row once;
-``m[i] == 3`` = keep the original plus two extra copies). Oversampling never
-drops a row, so ``m[i] == 0`` is invalid.
-
-A :class:`MultiplicitiesSelector` decides the multiplicities from the data:
-``__call__(X)`` returns an integer array of shape ``(n_rows,)``. Unlike the
-deficit :class:`~badgers.core.selectors.Selector` (a ``[0, 1]`` dict keyed by
-column position), a multiplicity is a plain per-row integer, so this is a
-separate, simpler contract.
+A multiplicity answers the selector question -- "which rows?" -- in COUNTS
+instead of deficit specs: ``__call__(X)`` returns an integer array of shape
+``(n_rows,)`` with ``m[i] >= 1``, the number of times row ``i`` of the input
+appears in the output (``m[i] == 1`` = keep the row once, ``m[i] == 3`` =
+keep the original plus two extra copies). Unlike the deficit
+:class:`~badgers.core.selectors.Selector` (a ``dict[int, spec]`` with values
+in ``[0, 1]``, realized stochastically by the consumer), a multiplicity is
+used AS-IS by the consumer: no realization rule, no rng draw. Oversampling
+never drops a row, so ``m[i] == 0`` is invalid -- dropping rows is the
+deficit contract's job (undersampling).
 """
 
 from __future__ import annotations
@@ -17,6 +17,13 @@ from __future__ import annotations
 from typing import Protocol, runtime_checkable
 
 import numpy as np
+
+__all__ = [
+    "MultiplicitiesSelector",
+    "ConstantMultiplicitySelector",
+    "SelectedRowsMultiplicitySelector",
+    "resolve_multiplicities",
+]
 
 
 @runtime_checkable
@@ -32,8 +39,8 @@ class MultiplicitiesSelector(Protocol):
         ...
 
 
-class ConstantMultiplicity:
-    """Give every row the same multiplicity.
+class ConstantMultiplicitySelector:
+    """Give every row the same multiplicity (the whole dataset is oversampled).
 
     Parameters
     ----------
@@ -50,7 +57,7 @@ class ConstantMultiplicity:
         return np.full(X.shape[0], self._multiplicity, dtype=int)
 
 
-class MaskedMultiplicity:
+class SelectedRowsMultiplicitySelector:
     """Rows selected by a mask get ``multiplicity`` copies; the rest keep one.
 
     Parameters
@@ -69,19 +76,19 @@ class MaskedMultiplicity:
             raise ValueError(
                 f"multiplicity must be an integer >= 1, got {multiplicity}"
             )
-        self._mask = mask
+        self._selector = mask
         self._multiplicity = int(multiplicity)
 
     def __call__(self, X: np.ndarray) -> np.ndarray:
         n = X.shape[0]
         m = np.ones(n, dtype=int)
-        if callable(self._mask):
-            selected = np.asarray(self._mask(X), dtype=bool)
+        if callable(self._selector):
+            selected = np.asarray(self._selector(X), dtype=bool)
         else:
-            selected = np.asarray(self._mask, dtype=bool)
+            selected = np.asarray(self._selector, dtype=bool)
         if selected.shape != (n,):
             raise ValueError(
-                "mask must be a 1-D boolean array of length "
+                "selector must yield a 1-D boolean array of length "
                 f"{n}, got shape {selected.shape}"
             )
         m[selected] = self._multiplicity

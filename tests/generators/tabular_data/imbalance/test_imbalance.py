@@ -4,14 +4,14 @@ from numpy.random import default_rng
 
 from badgers.core.selectors import (
     BernoulliSelector,
+    ConstantMultiplicitySelector,
+    SelectedRowsMultiplicitySelector,
     ClassCountSelector,
     ClassSelector,
     ProportionalSelector,
     TopQuantileSelector,
 )
 from badgers.generators.tabular_data.imbalance import (
-    ConstantMultiplicity,
-    MaskedMultiplicity,
     OversamplingGenerator,
     UndersamplingGenerator,
 )
@@ -246,11 +246,11 @@ def test_oversampling__selector_none_is_noop(tabular_data):
 
 
 def test_oversampling__constant_multiplicity_2():
-    """ConstantMultiplicity(2) doubles the row count with adjacent copies."""
+    """ConstantMultiplicitySelector(2) doubles the row count with adjacent copies."""
     X = np.arange(8.0).reshape(4, 2)
     generator = OversamplingGenerator(random_generator=default_rng(0))
 
-    Xt = generator.generate(X, ConstantMultiplicity(2))
+    Xt = generator.generate(X, ConstantMultiplicitySelector(2))
 
     assert Xt.shape == (8, 2)
     # Row order preserved: row i is immediately followed by its copy.
@@ -264,11 +264,11 @@ def test_oversampling__constant_multiplicity_2():
 
 
 def test_oversampling__constant_multiplicity_3():
-    """ConstantMultiplicity(3) gives every input row exactly three copies."""
+    """ConstantMultiplicitySelector(3) gives every input row exactly three copies."""
     X = np.arange(6.0).reshape(3, 2)
     generator = OversamplingGenerator(random_generator=default_rng(0))
 
-    Xt = generator.generate(X, ConstantMultiplicity(3))
+    Xt = generator.generate(X, ConstantMultiplicitySelector(3))
 
     assert Xt.shape == (9, 2)
     np.testing.assert_array_equal(Xt, np.repeat(X, 3, axis=0))
@@ -278,12 +278,12 @@ def test_oversampling__constant_multiplicity_3():
 
 
 def test_oversampling__masked_multiplicity_bool_mask():
-    """MaskedMultiplicity with a bool array duplicates only masked rows."""
+    """SelectedRowsMultiplicitySelector with a bool array duplicates only selected rows."""
     X = np.arange(8.0).reshape(4, 2)
     mask = np.array([True, False, True, False])
     generator = OversamplingGenerator(random_generator=default_rng(0))
 
-    Xt = generator.generate(X, MaskedMultiplicity(mask, multiplicity=2))
+    Xt = generator.generate(X, SelectedRowsMultiplicitySelector(mask, multiplicity=2))
 
     # Masked rows (0, 2) appear twice, others once, original order kept.
     np.testing.assert_array_equal(Xt, np.repeat(X, [2, 1, 2, 1], axis=0))
@@ -292,12 +292,12 @@ def test_oversampling__masked_multiplicity_bool_mask():
 
 
 def test_oversampling__masked_multiplicity_callable_mask():
-    """MaskedMultiplicity with a callable mask depends on the data at call time."""
+    """SelectedRowsMultiplicitySelector with a callable selector depends on the data at call time."""
     X = np.column_stack([np.arange(4.0), [0, 1, 0, 1]])
     generator = OversamplingGenerator(random_generator=default_rng(0))
 
     Xt = generator.generate(
-        X, MaskedMultiplicity(lambda X: X[:, 1] == 1, multiplicity=3)
+        X, SelectedRowsMultiplicitySelector(lambda X: X[:, 1] == 1, multiplicity=3)
     )
 
     np.testing.assert_array_equal(Xt, np.repeat(X, [1, 3, 1, 3], axis=0))

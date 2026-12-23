@@ -48,6 +48,12 @@ presets, split along the one constructor-contract difference they have
 positions).
 """
 from .base import Selector, get_selected_fields, resolve_class_column
+from .multiplicities import (
+    ConstantMultiplicitySelector,
+    MultiplicitiesSelector,
+    SelectedRowsMultiplicitySelector,
+    resolve_multiplicities,
+)
 from .value_driven import (
     ClassBernoulliSelector,
     ClassCountSelector,
@@ -70,4 +76,8 @@ __all__ = [
     "ClassCountSelector",
     "ClassBernoulliSelector",
     "ProportionalSelector",
+    "MultiplicitiesSelector",
+    "ConstantMultiplicitySelector",
+    "SelectedRowsMultiplicitySelector",
+    "resolve_multiplicities",
 ]

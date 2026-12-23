@@ -85,6 +85,7 @@ matrix (3.11–3.14 × 3 OS) provides the cross-version evidence.
 | TC-CORE-SEL-UNIT-01 | TP-CORE-SEL-UNIT | `SWC-CORE-SEL.contract` | Unit test | Selector protocol: spec domain [0, 1]; decisions vs probabilities; two-RNG cooperation; `get_selected_fields` / `resolve_class_column` | Spec realization rule `rng.random(n) < spec`; helpers return declared targets only | `tests/core/test_selectors.py` |
 | TC-CORE-SEL-UNIT-02 | TP-CORE-SEL-UNIT | `SWC-CORE-SEL.value_free` | Unit test | Value-blind presets (Always, Bernoulli, ExactCount) — never read `X` | Counts exact for ExactCount; always/never for boundary probabilities | `tests/core/test_selectors.py` |
 | TC-CORE-SEL-UNIT-03 | TP-CORE-SEL-UNIT | `SWC-CORE-SEL.value_driven` | Unit test | Value-driven presets (TopQuantile, Class, ClassCount, ClassBernoulli, Proportional) read declared columns | Selection matches computed thresholds on `X`; class column resolved correctly; ClassBernoulli realizes per-class i.i.d. rates (not share-of-total) | `tests/core/test_selectors.py` |
+| TC-CORE-SEL-UNIT-04 | TP-CORE-SEL-UNIT | `SWC-CORE-SEL.multiplicities` | Unit test | Multiplicity contract family (second contract: per-row integer counts, used as-is, no realization) | `ConstantMultiplicitySelector`/`SelectedRowsMultiplicitySelector` yield `(n,)` ints; values < 1 rejected; deficit-style `(0, 1)` mix-up guarded in `resolve_multiplicities` | `tests/core/test_selectors.py`, `tests/generators/tabular_data/imbalance/test_imbalance.py` |
 
 ### 3.3 TP-CORE-SMP-UNIT — `SWC-CORE-SMP`
 

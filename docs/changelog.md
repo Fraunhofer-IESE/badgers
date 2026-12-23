@@ -116,14 +116,14 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
 - **`OversamplingGenerator`** (in `badgers.generators.tabular_data.imbalance`)
   — a row-duplicating imbalance generator: `generate(X, selector=None)`
   duplicates rows according to per-row integer multiplicities
-  (`ConstantMultiplicity(k)`, `MaskedMultiplicity(mask, k)`, or a bare int /
+  (`ConstantMultiplicitySelector(k)`, `SelectedRowsMultiplicitySelector(selector, k)`, or a bare int /
   `(n,)` int array; all values must be `>= 1`). The output is a superset of
   the input — no row is ever dropped and the original order is preserved.
   `get_imbalance_labels()` returns a boolean array aligned with the input
   rows (`True` = row duplicated, i.e. multiplicity > 1).
-- **`ConstantMultiplicity(k)`** — a `MultiplicitiesSelector` that assigns
+- **`ConstantMultiplicitySelector(k)`** — a `MultiplicitiesSelector` that assigns
   every row multiplicity `k`.
-- **`MaskedMultiplicity(mask, k)`** — a `MultiplicitiesSelector` that assigns
+- **`SelectedRowsMultiplicitySelector(selector, k)`** — a `MultiplicitiesSelector` that assigns
   multiplicity `k` to the rows where `mask` is `True` (a `(n,)` bool array or
   a callable on `X`) and multiplicity 1 to the rest.
 - **`OutlierSamplingGenerator`** (in
@@ -201,7 +201,7 @@ See https://github.com/Fraunhofer-IESE/badgers/releases
 
 - **`RandomSamplingClassesGenerator`** — replaced by
   `UndersamplingGenerator` (with a `ClassSelector`) and
-  `OversamplingGenerator` (with a `MaskedMultiplicity`).
+  `OversamplingGenerator` (with a `SelectedRowsMultiplicitySelector`).
 - **`RandomSamplingTargetsGenerator`** — replaced by
   `UndersamplingGenerator` (score-driven deficit selectors such as
   `ProportionalSelector`) and `OversamplingGenerator`.
